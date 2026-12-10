@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Work sheets: a Back button at the top returns to the previous page, or to home when the sheet
+  was opened directly (shared link, installed app).
+
 ### Security
 
 - Book pages: script removal now repeats until nothing changes and catches closing tags with
