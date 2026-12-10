@@ -583,10 +583,10 @@ function subtitleOf(s: z.infer<typeof subtitleSchema>, source: string): VideoSub
 }
 
 /**
- * One extension endpoint. Stream lists get 25 s: aggregating extensions ask many sources and
+ * One extension endpoint. Stream lists get 35 s: aggregating extensions ask many sources and
  * commonly answer in 10–20 s (the browser waits 30 s). Other endpoints keep 8 s.
  */
-const STREAM_TIMEOUT_MS = 25_000;
+const STREAM_TIMEOUT_MS = 35_000;
 function addonJson(url: string, path: string, signal?: AbortSignal, timeoutMs = 8000) {
   return safeJson(`${base(url)}${path}`, {
     timeoutMs,

@@ -56,7 +56,7 @@ const bestStream = (streams: VideoStream[], skip: string[] = []) => {
 /** Automatic tries before the source list is shown (each stream may fail in the browser). */
 const AUTO_TRIES = 4;
 /** A stream that shows no picture within this time is treated as failed (next one tried). */
-const STARTUP_MS = 25_000;
+const STARTUP_MS = 35_000;
 /** Why a stream could not be played, for the message and the playback log. */
 export type StreamError = 'network' | 'decode' | 'unsupported' | 'timeout' | 'hls';
 /** One playback's timings, sent once to the server log (no address, no title). */
