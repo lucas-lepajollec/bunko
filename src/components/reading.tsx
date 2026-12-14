@@ -53,15 +53,25 @@ export function ReadingCard({ entry, className }: { entry: TrackedMedia; classNa
   );
 }
 
-/** "Pick up where you left off" for the universe on screen (any kind in "Everything"). */
+/**
+ * "Pick up where you left off" (`resume`) and "Continue" (`nextUp`) for the universe on screen
+ * (any kind in "Everything").
+ */
 export function useContinue(limit?: number) {
   const universe = useUniverse();
   const items = useApi<ContinueItem[]>('/api/continue', {
     revalidateOnMount: true,
     dedupingInterval: 0,
   });
-  const shown = (items.data ?? []).filter((i) => inUniverse(universe.scope, i.media));
-  return { ...items, shown: limit ? shown.slice(0, limit) : shown };
+  const all = (items.data ?? []).filter((i) => inUniverse(universe.scope, i.media));
+  const resume = all.filter((i) => (i.stage ?? (i.position === 0 ? 'next' : 'resume')) === 'resume');
+  const nextUp = all.filter((i) => (i.stage ?? (i.position === 0 ? 'next' : 'resume')) === 'next');
+  return {
+    ...items,
+    shown: limit ? all.slice(0, limit) : all,
+    resume: limit ? resume.slice(0, limit) : resume,
+    nextUp: limit ? nextUp.slice(0, limit) : nextUp,
+  };
 }
 
 /** One work in progress: what comes next, where it stopped, and a way out of the row. */
@@ -94,7 +104,7 @@ export function ContinueCard({ item, className }: { item: ContinueItem; classNam
   const href = item.href || mediaHref(item.media.id);
   // How far along: inside the chapter/episode when known, else the work's own progress.
   const share =
-    item.position !== null
+    item.position !== null && item.position > 0
       ? Math.max(3, Math.round(item.position * 100))
       : item.progress
         ? Math.round(
@@ -159,7 +169,7 @@ export function ContinueCard({ item, className }: { item: ContinueItem; classNam
             </span>
             <span className="text-soft truncate font-serif text-[17px] italic">{label}</span>
             <span className="text-muted text-xs">{when}</span>
-            {item.position !== null ? (
+            {item.position !== null && item.position > 0 ? (
               <span className="h-1 overflow-hidden rounded-full bg-white/10">
                 <span
                   className="block h-full rounded-full"

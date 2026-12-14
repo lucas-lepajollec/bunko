@@ -101,3 +101,101 @@ it('keeps the wide artwork of a work started anywhere (landscape resume cards)',
   expect(byId.get('anilist:500')?.bannerUrl).toBe('https://img.example/b.jpg');
   expect(byId.get('anilist:501')?.bannerUrl).toBeNull();
 });
+
+it('splits mid-way resume items from finished works with a next episode or chapter', async () => {
+  // 1. Mid-episode -> resume
+  saveContinue({
+    media: media('anilist:601', 'Mid Episode', 'ANIME'),
+    kind: 'watch',
+    label: 'ep:2',
+    href: '/title/anilist/601?play=0.2',
+    position: 0.45,
+  });
+  // 2. Finished episode queued to next (position 0) -> next
+  saveContinue({
+    media: media('anilist:602', 'Queued Next Ep', 'ANIME'),
+    kind: 'watch',
+    label: 'ep:4',
+    href: '/title/anilist/602?play=0.4',
+    position: 0,
+  });
+  // 3. Finished chapter (position 1) with no suite -> neither row
+  saveContinue({
+    media: media('suwayomi:603', 'Finished Single', 'MANGA'),
+    kind: 'read',
+    label: 'ch:1',
+    href: '/read/603?media=suwayomi%3A603',
+    position: 1,
+  });
+
+  // 4. Tracked anime with ep 5 finished and 12 released -> next (ep:6)
+  const trackedAnime = track({
+    media: { ...emptyMedia('anilist:604', 'Tracked Anime Suite', 'ANIME'), episodes: 12 },
+    status: 'READING',
+  });
+  db()
+    .prepare('UPDATE tracked_media SET last_read=?, last_read_at=?, released=? WHERE id=?')
+    .run(5, new Date().toISOString(), 12, trackedAnime.id);
+
+  // 5. Tracked anime caught up (12 / 12) -> neither row
+  const caughtUp = track({
+    media: { ...emptyMedia('anilist:605', 'Caught Up Anime', 'ANIME'), episodes: 12 },
+    status: 'READING',
+  });
+  db()
+    .prepare('UPDATE tracked_media SET last_read=?, last_read_at=?, released=? WHERE id=?')
+    .run(12, new Date().toISOString(), 12, caughtUp.id);
+
+  // 6. Tracked manga stopped mid-chapter with more chapters released -> resume only (no duplicate)
+  const midManga = track({
+    media: { ...emptyMedia('anilist:606', 'Mid Manga', 'MANGA'), chapters: 30 },
+    status: 'READING',
+  });
+  const nowIso = new Date().toISOString();
+  db()
+    .prepare('UPDATE tracked_media SET last_read=?, last_read_at=?, released=? WHERE id=?')
+    .run(10, nowIso, 30, midManga.id);
+  db()
+    .prepare(
+      'INSERT INTO reader_progress(media_id,chapter_id,number,page,page_count,updated_at) VALUES(?,?,?,?,?,?)',
+    )
+    .run('anilist:606', 1100, 11, 4, 20, nowIso);
+
+  // 7. Tracked manga finished on the last page of ch. 10, with 30 released -> next (ch:11)
+  const doneChapterManga = track({
+    media: { ...emptyMedia('anilist:607', 'Finished Chapter Suite', 'MANGA'), chapters: 30 },
+    status: 'READING',
+  });
+  db()
+    .prepare('UPDATE tracked_media SET last_read=?, last_read_at=?, released=? WHERE id=?')
+    .run(10, nowIso, 30, doneChapterManga.id);
+  db()
+    .prepare(
+      'INSERT INTO reader_progress(media_id,chapter_id,number,page,page_count,updated_at) VALUES(?,?,?,?,?,?)',
+    )
+    .run('anilist:607', 1000, 10, 19, 20, nowIso);
+
+  const byId = new Map(continueItems().map((i) => [i.media.id, i]));
+  expect(byId.get('anilist:601')).toMatchObject({ stage: 'resume', position: 0.45 });
+  expect(byId.get('anilist:602')).toMatchObject({
+    stage: 'next',
+    label: 'ep:4',
+    href: '/title/anilist/602?play=0.4',
+    position: null,
+  });
+  expect(byId.has('suwayomi:603')).toBe(false);
+  expect(byId.get('anilist:604')).toMatchObject({
+    stage: 'next',
+    label: 'ep:6',
+    href: '/title/anilist/604?play=next',
+    position: null,
+  });
+  expect(byId.has('anilist:605')).toBe(false);
+  expect(byId.get('anilist:606')).toMatchObject({ stage: 'resume', label: 'ch:11' });
+  expect(byId.get('anilist:607')).toMatchObject({ stage: 'next', label: 'ch:11', position: null });
+
+  // 8. Dismissing a tracked next-up work hides it until newer progress arrives.
+  await new Promise((r) => setTimeout(r, 5));
+  hideContinue('anilist:604');
+  expect(continueItems().some((i) => i.media.id === 'anilist:604')).toBe(false);
+});

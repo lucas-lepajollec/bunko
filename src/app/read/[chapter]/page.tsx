@@ -121,38 +121,59 @@ function ChapterReader({ chapter, media }: { chapter: string; media: string | nu
     };
     progress.update(body);
   }, [current, activeChapterId, activeNumber, media, pages.length, progress]);
-  // "Pick up where you left off": this chapter and the place in it (a few seconds after the
-  // last page turn), for any work, followed or not.
+  // "Pick up where you left off" / "Continue": this chapter while reading, or the next chapter
+  // queued at position 0 once the last page is reached, for any work, followed or not.
   useEffect(() => {
     const m = sheet.data;
-    const label = data.data?.label;
+    const currentData = data.data;
+    const label = currentData?.label;
     if (!m?.title || !media || !label || !pages.length) return;
-    const timer = setTimeout(() => {
-      void send('/api/continue', 'PUT', {
-        media: {
-          id: media,
-          title: m.title,
-          coverUrl: m.coverUrl,
-          bannerUrl: m.bannerUrl,
-          type: m.type,
-          format: m.format,
-          origin: m.origin,
-          adult: Boolean(m.adult),
-          color: m.color,
-          // Its kind and section as filed, so "pick up where you left off" shows it in that view.
-          ...(m.kindOverride ? { kindOverride: m.kindOverride } : {}),
-          ...(m.extensionSection ? { extensionSection: m.extensionSection } : {}),
-        },
-        kind: 'read',
-        label,
-        href: `/read/${chapter}?media=${encodeURIComponent(media)}`,
-        position: (current + 1) / pages.length,
-      })
-        .then(() => mutate('/api/continue'))
-        .catch(() => undefined);
-    }, 3000);
+    const finished = current + 1 >= pages.length;
+    const nextChapter = currentData.nextId
+      ? String(currentData.nextId)
+      : currentData.nextLocal != null
+        ? `local-${currentData.unit === 'volume' ? 'volume-' : ''}${currentData.nextLocal}`
+        : null;
+    const nextLabel =
+      next.data?.label ??
+      (currentData.nextLocal != null
+        ? `${currentData.unit === 'volume' ? 'vol' : 'ch'}:${currentData.nextLocal}`
+        : currentData.number != null
+          ? `${currentData.unit === 'volume' ? 'vol' : 'ch'}:${Math.floor(currentData.number) + 1}`
+          : label);
+    const payload = {
+      media: {
+        id: media,
+        title: m.title,
+        coverUrl: m.coverUrl,
+        bannerUrl: m.bannerUrl,
+        type: m.type,
+        format: m.format,
+        origin: m.origin,
+        adult: Boolean(m.adult),
+        color: m.color,
+        // Its kind and section as filed, so home shelves show it in that view.
+        ...(m.kindOverride ? { kindOverride: m.kindOverride } : {}),
+        ...(m.extensionSection ? { extensionSection: m.extensionSection } : {}),
+      },
+      kind: 'read' as const,
+      label: finished && nextChapter ? nextLabel : label,
+      href:
+        finished && nextChapter
+          ? chapterHref(nextChapter, media)
+          : `/read/${chapter}?media=${encodeURIComponent(media)}`,
+      position: finished && nextChapter ? 0 : (current + 1) / pages.length,
+    };
+    const timer = setTimeout(
+      () => {
+        void send('/api/continue', 'PUT', payload)
+          .then(() => mutate('/api/continue'))
+          .catch(() => undefined);
+      },
+      finished ? 500 : 3000,
+    );
     return () => clearTimeout(timer);
-  }, [sheet.data, data.data?.label, media, chapter, current, pages.length, mutate]);
+  }, [sheet.data, data.data, next.data?.label, media, chapter, current, pages.length, mutate]);
   useEffect(() => {
     const flush = () => {
       void progress.flush();
