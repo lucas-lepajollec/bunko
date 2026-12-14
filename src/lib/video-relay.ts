@@ -78,8 +78,11 @@ export function safeHeaders(input: unknown): Record<string, string> | undefined 
   return Object.keys(out).length ? out : undefined;
 }
 
-const isPlaylist = (url: string, type: string | null) =>
-  /mpegurl/i.test(type ?? '') || /\.m3u8?(?:[?#]|$)/i.test(new URL(url).pathname);
+const isPlaylist = (url: string, type: string | null) => {
+  if (/mpegurl/i.test(type ?? '')) return true;
+  const pathname = new URL(url).pathname;
+  return /\.m3u8?(?:[?#]|$)/i.test(pathname) || /\/proxy\/(?:manifest|hls|fixaudio)(?:\/|$)/i.test(pathname);
+};
 
 /**
  * HLS playlist with every link (variants, segments, keys, init sections, audio and subtitle

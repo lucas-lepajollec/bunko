@@ -20,6 +20,7 @@ import { tenantState } from './tenant-context';
 import {
   browserReady,
   extensionCatalogAddons,
+  isHlsStreamUrl,
   qualityOf,
   streamVersion,
   subtitleSchema,
@@ -137,15 +138,22 @@ function addonJson(url: string, path: string, signal?: AbortSignal, timeoutMs = 
 
 /** Responses of extension catalogs, sheets and stream lists: memory only, per account. */
 const cache = tenantState(() => new Map<string, { at: number; value: unknown }>());
-async function remembered<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
+async function remembered<T>(
+  key: string,
+  ttl: number,
+  load: () => Promise<T>,
+  accept: (value: T) => boolean = () => true,
+): Promise<T> {
   const state = cache();
   const now = Date.now();
   const hit = state.get(key);
   if (hit && now - hit.at < ttl) return hit.value as T;
   for (const [k, v] of state) if (now - v.at > 10 * 60_000) state.delete(k);
   const value = await load();
-  state.set(key, { at: now, value });
-  if (state.size > 400) state.delete(state.keys().next().value!);
+  if (accept(value)) {
+    state.set(key, { at: now, value });
+    if (state.size > 400) state.delete(state.keys().next().value!);
+  }
   return value;
 }
 export function clearExtensionCatalogCache() {
@@ -247,18 +255,23 @@ async function catalogPage(
     .filter(Boolean)
     .join('&');
   const path = `/catalog/extvideo/${pathSegment(catalogId)}${extras ? `/${extras}` : ''}.json`;
-  return remembered(`catalog:${addon.id}:${path}`, 3 * 60_000, async () => {
-    const data = await addonJson(addon.url, path, signal);
-    const envelope = z
-      .object({ metas: z.array(z.unknown()).default([]) })
-      .passthrough()
-      .safeParse(data);
-    if (!envelope.success) return [];
-    return envelope.data.metas.flatMap((raw) => {
-      const parsed = metaSchema.safeParse(raw);
-      return parsed.success ? [parsed.data] : [];
-    });
-  });
+  return remembered(
+    `catalog:${addon.id}:${path}`,
+    3 * 60_000,
+    async () => {
+      const data = await addonJson(addon.url, path, signal);
+      const envelope = z
+        .object({ metas: z.array(z.unknown()).default([]) })
+        .passthrough()
+        .safeParse(data);
+      if (!envelope.success) return [];
+      return envelope.data.metas.flatMap((raw) => {
+        const parsed = metaSchema.safeParse(raw);
+        return parsed.success ? [parsed.data] : [];
+      });
+    },
+    (items) => items.length > 0,
+  );
 }
 
 async function readCatalog(
@@ -572,7 +585,7 @@ function streamOf(
   const web = s.url && plausiblyPublic(s.url) ? s.url : null;
   if (s.url && !web) return null;
   const kind: VideoStream['kind'] = web
-    ? /\.m3u8(\?|$)/i.test(web)
+    ? isHlsStreamUrl(web)
       ? 'hls'
       : 'direct'
     : s.infoHash
@@ -632,14 +645,24 @@ export async function extensionStreams(
       : '';
   const path = `/stream/extvideo/${pathSegment(decoded.metaId)}.json${query}`;
   try {
-    const data = await remembered(`stream:${addon.id}:${path}`, 5 * 60_000, () =>
-      addonJson(addon.url, path, signal, 25_000),
+    const cacheKey = `stream:${addon.id}:${path}`;
+    const data = await remembered(
+      cacheKey,
+      5 * 60_000,
+      () => addonJson(addon.url, path, signal, 25_000),
+      (raw) => {
+        const list = (raw as { streams?: unknown[] } | null)?.streams;
+        return Array.isArray(list) && list.length > 0;
+      },
     );
     const parsed = z
       .object({ streams: z.array(z.unknown()).default([]) })
       .passthrough()
       .safeParse(data);
-    if (!parsed.success) return { streams: [], subtitles: [], errors: [addon.name] };
+    if (!parsed.success) {
+      cache().delete(cacheKey);
+      return { streams: [], subtitles: [], errors: [addon.name] };
+    }
     const seen = new Set<string>();
     const settings = getSettings();
     const sectionId = section ?? listed().get(`${addon.id}:${decoded.metaId}`)?.catalog.section?.id;
@@ -674,6 +697,7 @@ export async function extensionStreams(
         seen.add(stream.id);
         return true;
       });
+    if (!streams.length) cache().delete(cacheKey);
     streams.sort((a, b) => rank(a) - rank(b));
     return { streams, subtitles: [], errors: [] };
   } catch {

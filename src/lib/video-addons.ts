@@ -542,6 +542,27 @@ export function qualityOf(text: string) {
 /** Codecs most browsers cannot decode (Safari and some Chromium builds aside). */
 const HEAVY_CODEC = /\b(?:hevc|[xh][\s.]?265)\b/i;
 
+/** Whether a stream address points to an HLS playlist (directly or through a manifest proxy). */
+export function isHlsStreamUrl(raw: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return /\.m3u8(\?|$)/i.test(raw);
+  }
+  if (/\.m3u8$/i.test(url.pathname)) return true;
+  if (/\/proxy\/(?:manifest|hls|fixaudio)(?:\/|$)/i.test(url.pathname)) return true;
+  for (const value of url.searchParams.values()) {
+    if (!/^https?:\/\//i.test(value)) continue;
+    try {
+      if (/\.m3u8$/i.test(new URL(value).pathname)) return true;
+    } catch {
+      /* ignore malformed parameter */
+    }
+  }
+  return false;
+}
+
 /** A relay supplies request headers that a browser cannot send on its own. */
 export function browserReady(text: string, notWebReady: boolean | undefined, relayed: boolean) {
   return (!notWebReady || relayed) && !HEAVY_CODEC.test(text);
@@ -787,7 +808,7 @@ async function streamsFor(
         const web = s.url && plausiblyPublic(s.url) ? s.url : null;
         if (s.url && !web) return [];
         const kind: VideoStream['kind'] = web
-          ? /\.m3u8(\?|$)/i.test(web)
+          ? isHlsStreamUrl(web)
             ? 'hls'
             : 'direct'
           : s.infoHash

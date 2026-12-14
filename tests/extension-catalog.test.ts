@@ -71,6 +71,7 @@ const listedOnly = meta('fixture-5', { poster: 'https://images.example/card-5.jp
 // Listed, but its sheet no longer answers.
 const gone = meta('fixture-6');
 
+let flakyAttempts = 0;
 const server: Server = createServer((req, res) => {
   const url = new URL(req.url!, 'http://x');
   calls.push(`${req.method} ${url.pathname}`);
@@ -138,6 +139,24 @@ const server: Server = createServer((req, res) => {
   if (url.pathname.startsWith('/fixture/meta/extvideo/')) {
     const id = decodeURIComponent(url.pathname.split('/').pop()!.replace('.json', ''));
     return send({ meta: byId.get(id) ?? null });
+  }
+  if (url.pathname === '/fixture/stream/extvideo/fixture-flaky.json') {
+    flakyAttempts++;
+    if (flakyAttempts === 1) return send({ streams: [] });
+    return send({
+      streams: [
+        {
+          name: 'Proxy HLS',
+          title: 'VO 1080p',
+          url: `${base}/proxy/manifest?url=${encodeURIComponent('https://cdn.example/master.m3u8')}&k=demo`,
+        },
+        {
+          name: 'Proxy MP4',
+          title: 'VO 720p',
+          url: `${base}/proxy/stream?url=${encodeURIComponent('https://cdn.example/video.mp4')}&k=demo`,
+        },
+      ],
+    });
   }
   if (url.pathname.startsWith('/fixture/stream/extvideo/'))
     return send({
@@ -404,4 +423,36 @@ it('reads the sections extensions declare, and general extensions outside 18+ on
     expect((await catalog.extensionCatalogPage({ section: 'shorts' }, {}, 1)).items).toHaveLength(
       1,
     );
+  }));
+
+it('detects proxied HLS manifests and never caches empty extension stream answers', async () =>
+  inTenant(1, async () => {
+    const { isHlsStreamUrl } = await import('@/lib/video-addons');
+    expect(
+      isHlsStreamUrl(
+        'http://127.0.0.1:7002/proxy/manifest?url=https%3A%2F%2Fcdn.example%2Fvideo.m3u8&k=abc',
+      ),
+    ).toBe(true);
+    expect(
+      isHlsStreamUrl(
+        'http://127.0.0.1:7002/proxy/stream?url=https%3A%2F%2Fcdn.example%2Fvideo.mp4&k=abc',
+      ),
+    ).toBe(false);
+
+    updateSettings({
+      videoAddons: [`${base}/fixture/manifest.json`],
+      adultContent: true,
+      adultMode: true,
+    });
+    const addons = await (await import('@/lib/video-addons')).extensionCatalogAddons();
+    const id = catalog.extensionMediaId(addons[0].id, 'fixture-flaky');
+    flakyAttempts = 0;
+
+    // First lookup returns empty: must NOT be cached.
+    expect((await catalog.extensionStreams(id, 'fr')).streams).toEqual([]);
+    // Second lookup immediately asks the extension again and gets the streams.
+    const second = await catalog.extensionStreams(id, 'fr');
+    expect(flakyAttempts).toBe(2);
+    expect(second.streams.find((s) => s.name === 'Proxy HLS')?.kind).toBe('hls');
+    expect(second.streams.find((s) => s.name === 'Proxy MP4')?.kind).toBe('direct');
   }));
