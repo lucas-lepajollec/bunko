@@ -4,8 +4,16 @@
 
 ### Added
 
+- Playback settings now let each user choose original audio, subtitles or dubbing and a
+  preferred language per video type and extension section. Source language labels follow
+  the interface language.
 - Work sheets: a Back button at the top returns to the previous page, or to home when the sheet
   was opened directly (shared link, installed app).
+
+### Fixed
+
+- Improve automatic playback when extension streams arrive late, keep long titles within
+  their available space and fit reader settings on small screens.
 
 ### Security
 
