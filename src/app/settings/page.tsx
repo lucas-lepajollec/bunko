@@ -42,6 +42,7 @@ import { send, useApi } from '@/lib/client/api';
 import { useI18n } from '@/i18n/I18nProvider';
 import { LanguageSelect, Page } from '@/components/shell';
 import { YamtrackImport } from '@/components/yamtrack-import';
+import { VideoPlaybackSettings } from '@/components/video-extensions';
 import { EnhanceSettings } from '@/components/enhance-settings';
 import { AppearanceSettings } from '@/components/appearance-settings';
 import { useRelativeTime } from '@/components/time';
@@ -240,6 +241,7 @@ export default function SettingsPage() {
           <UniverseSettings />
         </Section>
         <Section open={open} visible={visible} id="playback">
+          {settings.data && <VideoPlaybackSettings settings={settings.data} onSaved={keep} />}
           <EnhanceSettings />
         </Section>
         <Section open={open} visible={visible} id="import">

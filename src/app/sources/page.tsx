@@ -213,7 +213,7 @@ function MySources({
   extensions: Extension[];
   onOpenRepos: () => void;
 }) {
-  const { t, n } = useI18n();
+  const { sourceLanguage, t, n } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const list = sources.data ?? [];
   const ordered = [...list].sort((a, b) => (a.priority ?? 1e9) - (b.priority ?? 1e9));
@@ -263,11 +263,11 @@ function MySources({
               if (next.length) void save({ languages: next });
             }}
             className={cx(
-              'h-8 rounded-full px-3 uppercase',
+              'h-8 rounded-full px-3',
               languages.includes(l) ? 'bg-fg text-bg font-semibold' : 'bg-white/[0.07]',
             )}
           >
-            {l}
+            {sourceLanguage(l)}
           </button>
         ))}
       </div>
@@ -328,7 +328,7 @@ function MySources({
                     {s.name}
                   </Link>
                   <span className="text-muted truncate text-xs">
-                    {s.lang.toUpperCase()}
+                    {sourceLanguage(s.lang)}
                     {ext ? ` · v${ext.versionName}` : ''}
                     {ext?.hasUpdate ? ` · ${t('sources.updateAvailable')}` : ''}
                   </span>
@@ -407,7 +407,7 @@ function ExtensionList({
   busy: string | null;
   onAct: (id: string, body: object) => void;
 }) {
-  const { t } = useI18n();
+  const { sourceLanguage, t } = useI18n();
   return (
     <ul className="flex flex-col">
       {items.map((e) => (
@@ -416,7 +416,7 @@ function ExtensionList({
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-[15px] font-semibold">{e.name}</span>
             <span className="text-muted text-xs">
-              {e.lang.toUpperCase()} · v{e.versionName}
+              {sourceLanguage(e.lang)} · v{e.versionName}
               {e.hasUpdate ? ` · ${t('sources.updateAvailable')}` : ''}
             </span>
           </span>

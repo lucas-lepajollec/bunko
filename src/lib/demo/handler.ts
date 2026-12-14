@@ -146,6 +146,7 @@ const SAFE_SETTINGS_KEYS = new Set([
   'sectionOrder',
   'videoAudio',
   'videoAnyLanguage',
+  'videoPreferences',
   'progressSource',
 ]);
 

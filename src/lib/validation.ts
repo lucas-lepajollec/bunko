@@ -1,5 +1,6 @@
 import { isWorkId } from '@/domain/providers';
 import { z } from 'zod';
+import { VIDEO_KINDS } from '@/domain/video-preferences';
 import { KIND_IDS } from '@/domain/kinds';
 import { localImageUrl } from './images';
 import type { FilterChange } from '@/types/shared';
@@ -225,6 +226,17 @@ export const settingsPatch = z
       .max(60)
       .optional(),
     videoAnyLanguage: z.boolean().optional(),
+    videoPreferences: z
+      .partialRecord(
+        z.union([z.enum(VIDEO_KINDS), z.string().regex(/^extension:[a-z0-9][a-z0-9_-]{0,39}$/)]),
+        z
+          .object({
+            audio: z.enum(['original', 'dubbed', 'vo']).optional(),
+            language: z.enum(['fr', 'en', 'es', 'de', 'it']).optional(),
+          })
+          .strict(),
+      )
+      .optional(),
     jellyfinLibraries: z
       .record(
         z.string().min(1).max(100),

@@ -163,7 +163,7 @@ function MediaSearchDialog({
   prowlarr: boolean;
   onClose: () => void;
 }) {
-  const { t, n } = useI18n();
+  const { t, n, sourceLanguage } = useI18n();
   const film = media.format === 'MOVIE' || media.format === 'ANIMATION_FILM';
   const [tab, setTab] = useState<'arr' | 'prowlarr'>(arr ? 'arr' : 'prowlarr');
   const [target, setTarget] = useState<MediaSearchTarget | null>(null);
@@ -639,7 +639,11 @@ function MediaSearchDialog({
                         {r.codec && <Badge>{r.codec}</Badge>}
                         {r.languages.map((l) => (
                           <Badge key={l} accent>
-                            {l}
+                            {['VOSTFR', 'SUBFRENCH'].includes(l)
+                              ? `${t('video.subLabel')} · ${sourceLanguage('fr')}`
+                              : ['VF', 'VFF', 'TRUEFRENCH', 'VFQ'].includes(l)
+                                ? `${t('video.audioLabel')} · ${sourceLanguage(l === 'VFQ' ? 'fr-CA' : 'fr')}`
+                                : sourceLanguage(l)}
                           </Badge>
                         ))}
                         {r.fullSeason && <Badge>{t('arr.fullSeason')}</Badge>}

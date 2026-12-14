@@ -1,4 +1,5 @@
 /** Browser-safe API contract. No database/server imports in this file. */
+import type { VideoPreferenceKey, VideoPreference } from '@/domain/video-preferences';
 export type MediaType = 'MANGA' | 'NOVEL' | 'ANIME';
 /** `kavita` = a series known only from Kavita (no catalog match). */
 export type Provider =
@@ -298,6 +299,9 @@ export interface VideoStream {
    * or nothing said (null).
    */
   version: 'sub' | 'dub' | 'multi' | 'vo' | 'other' | null;
+  /** Language explicitly identified in the source metadata or release label. */
+  versionLanguage?: string | null;
+  versionMode?: 'sub' | 'dub' | null;
   /** May start without asking (the user's version, or VO with their subtitles). */
   autoplay: boolean;
   /** Vertical resolution read from the labels (1080, 720, 2160…). */
@@ -822,6 +826,7 @@ export interface Settings {
   videoAudio: 'original' | 'dubbed';
   /** Also start other languages by themselves when nothing matches (default false). */
   videoAnyLanguage: boolean;
+  videoPreferences: Partial<Record<VideoPreferenceKey, VideoPreference>>;
   /** Role per Jellyfin library id; libraries not listed use the detected role. */
   jellyfinLibraries: Record<string, JellyfinRole>;
   /** Follow Jellyfin anime automatically (matched to AniList when unambiguous). Default true. */

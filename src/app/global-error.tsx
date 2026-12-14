@@ -1,23 +1,27 @@
 'use client';
-import { useEffect } from 'react';
+import { getUiLanguage, subscribeLanguage } from '@/i18n/language';
+import { messages } from '@/i18n/messages';
+import { useEffect, useSyncExternalStore } from 'react';
 import { clearPersistentCache } from '@/lib/client/cache';
 import { reloadOnceForStaleBuild } from './error';
 
 /** Errors in the root layout itself: plain markup (no providers are available here). */
 export default function GlobalError({ error }: { error: Error }) {
+  const language = useSyncExternalStore(subscribeLanguage, getUiLanguage, () => 'en' as const);
+  const t = (key: string) => messages[language][key];
   useEffect(() => {
     clearPersistentCache();
     console.error(error);
     reloadOnceForStaleBuild(error);
   }, [error]);
   return (
-    <html lang="en">
+    <html lang={language}>
       <body
         style={{ background: '#0b0a09', color: '#f2eee8', fontFamily: 'system-ui, sans-serif' }}
       >
         <main style={{ maxWidth: 420, margin: '20vh auto', padding: 16 }}>
           <h1 style={{ fontSize: 26 }}>Bunko</h1>
-          <p style={{ opacity: 0.75 }}>Something went wrong. Une erreur est survenue.</p>
+          <p style={{ opacity: 0.75 }}>{t('error.generic')}</p>
           <button
             type="button"
             onClick={() => window.location.reload()}
@@ -31,7 +35,7 @@ export default function GlobalError({ error }: { error: Error }) {
               fontWeight: 600,
             }}
           >
-            Reload · Recharger
+            {t('common.retry')}
           </button>
         </main>
       </body>

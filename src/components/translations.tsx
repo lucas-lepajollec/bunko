@@ -271,7 +271,9 @@ function TranslateDialog({
                   <span className="min-w-0 flex-1 truncate">{f.name}</span>
                   {f.sizeBytes !== null && (
                     <span className="text-muted shrink-0 text-xs">
-                      {n(Math.max(0.1, Math.round(f.sizeBytes / 104857.6) / 10))} Mo
+                      {t('books.size', {
+                        n: n(Math.max(0.1, Math.round(f.sizeBytes / 104857.6) / 10)),
+                      })}
                     </span>
                   )}
                 </label>

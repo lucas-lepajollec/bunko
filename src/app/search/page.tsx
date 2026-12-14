@@ -198,7 +198,7 @@ function SourceLane({
   known: Set<string>;
   catalogComplete: boolean;
 }) {
-  const { t, n } = useI18n();
+  const { sourceLanguage, t, n } = useI18n();
   const hits = lane.result?.results.map((r, i) => ({ ...r, title: lane.result!.titles[i] })) ?? [];
   return (
     <div className="border-line flex flex-col gap-3 border-t py-4 md:flex-row md:gap-6">
@@ -207,7 +207,7 @@ function SourceLane({
           <Dot tone={lane.state === 'error' ? 'bad' : lane.state === 'loading' ? 'idle' : 'ok'} />
           {lane.source.name}
           <span className="text-muted text-[11px] font-normal">
-            {lane.source.lang.toUpperCase()}
+            {sourceLanguage(lane.source.lang)}
           </span>
         </span>
         <span className="text-muted text-xs">

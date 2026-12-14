@@ -62,4 +62,6 @@ it('accepts supported regional hints, ignores excluded/unknown hints and has no 
   expect(sourceLanguage('de-DE')).toBe('de');
   expect(sourceLanguage('xx')).toBeNull();
   expect(compareSourceLanguage('fr', 'en', null)).toBe(0);
+  expect(compareSourceLanguage('eng', 'fr', 'en')).toBeLessThan(0);
+  expect(compareSourceLanguage('en_US', 'fr', 'en')).toBeLessThan(0);
 });

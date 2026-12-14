@@ -1,4 +1,5 @@
 'use client';
+import { languageLabel } from './source-language';
 import { numberFormat } from '@/lib/intl';
 import {
   createContext,
@@ -16,6 +17,7 @@ type Translate = (key: string, variables?: Record<string, string | number>) => s
 interface I18nValue {
   language: UiLanguage;
   locale: string;
+  sourceLanguage: (code: string) => string;
   setLanguage: (language: UiLanguage) => void;
   t: Translate;
   /** Locale-aware number formatting (chapter counts, sizes). */
@@ -37,6 +39,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       language,
       locale,
       setLanguage,
+      sourceLanguage: (code) =>
+        code === 'all' ? messages[language]['sources.allLanguages'] : languageLabel(code, language),
       t: (key, variables) =>
         forVideoServer(
           interpolate(messages[language][key] ?? messages.en[key] ?? key, variables),

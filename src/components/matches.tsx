@@ -488,7 +488,7 @@ export function SourcesTab({
 }) {
   const [query, setQuery] = useState(entry?.title ?? '');
   const scanning = lanes === null || lanes.some((l) => l.state === 'loading');
-  const { t, n, language } = useI18n();
+  const { sourceLanguage, t, n, language } = useI18n();
   const relative = useRelativeTime();
   const linked = new Set(sources.map((s) => `${s.sourceId}:${s.suwayomiMangaId}`));
   const status = (s: ChapterSelection) =>
@@ -633,7 +633,7 @@ export function SourcesTab({
               <span className="text-muted flex items-center gap-1.5 truncate text-xs">
                 <Dot tone={c.score >= 0.9 ? 'ok' : 'warn'} />
                 {c.sourceName}
-                {c.lang && c.lang !== 'all' ? ` (${c.lang.toUpperCase()})` : ''} ·{' '}
+                {c.lang && c.lang !== 'all' ? ` (${sourceLanguage(c.lang)})` : ''} ·{' '}
                 {c.score >= 0.9 ? t('sources.exact') : t('sources.doubtful')}
               </span>
             </span>

@@ -492,9 +492,10 @@ function Hero({
             <span className="text-mid text-[11px] tracking-[0.16em] uppercase md:text-xs">
               {kicker}
             </span>
-            {/* Whole words only, lines balanced; long titles get a smaller size, not a cut. */}
+            {/* Keep long, unbroken titles legible even on narrow screens. */}
             <h1
-              className="font-display line-clamp-3 leading-[0.88] [text-wrap:balance] break-normal hyphens-none transition-opacity group-hover/hero:opacity-85"
+              className="font-display line-clamp-3 leading-[1.04] [overflow-wrap:anywhere] [text-wrap:balance] hyphens-none transition-opacity group-hover/hero:opacity-85"
+              title={m.title}
               style={{ fontSize: heroTitleSize(m.title) }}
             >
               {m.title}
@@ -588,7 +589,10 @@ function Hero({
             <span className="h-[3px] w-6 rounded-full" style={{ background: 'var(--accent)' }} />
             {kicker}
           </div>
-          <h1 className="font-display line-clamp-2 text-[38px] leading-[0.92] font-extrabold tracking-[-0.045em] [overflow-wrap:anywhere] transition-opacity group-hover/hero:opacity-85 md:text-[72px]">
+          <h1
+            title={m.title}
+            className="font-display line-clamp-2 text-[38px] leading-[1.04] font-extrabold tracking-[-0.045em] [overflow-wrap:anywhere] transition-opacity group-hover/hero:opacity-85 md:text-[72px]"
+          >
             {m.title}
           </h1>
           <p className="font-display text-[22px] font-bold md:text-[30px]">
@@ -656,8 +660,7 @@ function Hero({
 }
 
 /**
- * Ciné hero title size from its length: short titles fill the hero, long ones shrink so they
- * break between words within three lines instead of being cut.
+ * Ciné hero titles shrink to fit, with a legible floor for unbroken words.
  */
 function heroTitleSize(title: string) {
   const longestWord = Math.max(
@@ -672,5 +675,5 @@ function heroTitleSize(title: string) {
   // A long single word must still fit the column (~ 0.5em per letter in Anton) on desktop and phone.
   const byWord = Math.floor(1240 / longestWord);
   const desktop = Math.min(max, byWord);
-  return `min(clamp(34px, ${(desktop / 14.4).toFixed(2)}vw, ${desktop}px), calc((100vw - 2rem) / ${(longestWord * 0.56).toFixed(2)}))`;
+  return `max(26px, min(clamp(34px, ${(desktop / 14.4).toFixed(2)}vw, ${desktop}px), calc((100vw - 2rem) / ${(longestWord * 0.56).toFixed(2)})))`;
 }
