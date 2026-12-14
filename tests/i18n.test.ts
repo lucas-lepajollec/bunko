@@ -28,13 +28,29 @@ describe('interface translations', () => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) walk(full);
-        else if (full.endsWith('.tsx')) files.push(full);
+        else if (/\.tsx?$/.test(full)) files.push(full);
       }
     };
     walk(path.resolve('src'));
     const used = new Set<string>();
-    for (const file of files)
-      for (const m of readFileSync(file, 'utf8').matchAll(/\bt\(\s*'([^']+)'/g)) used.add(m[1]);
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      for (const m of source.matchAll(/\bt\(\s*['"]([^'"]+)['"]/g)) used.add(m[1]);
+      for (const m of source.matchAll(/new AppError\(\s*['"]([A-Z_0-9]+)['"]/g))
+        used.add(`error.${m[1]}`);
+    }
     expect([...used].filter((key) => !(key in messages.en)).sort()).toEqual([]);
   });
+});
+
+it('localizes source codes, regional variants and ISO 639 aliases without changing unknown labels', async () => {
+  const { languageLabel, languageOf } = await import('@/i18n/source-language');
+  expect(languageLabel('en', 'fr')).toBe('anglais');
+  expect(languageLabel('eng', 'de')).toBe('Englisch');
+  expect(languageLabel('fr', 'es')).toBe('francés');
+  expect(languageLabel('deu', 'it')).toBe('tedesco');
+  expect(languageLabel('it', 'en')).toBe('Italian');
+  expect(languageLabel('pt_BR', 'fr')).toContain('portugais');
+  expect(languageOf('en-US')).toBe('en');
+  expect(languageLabel('custom-source', 'fr')).toBe('custom-source');
 });

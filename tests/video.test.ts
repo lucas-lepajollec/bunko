@@ -90,6 +90,7 @@ const server: Server = createServer((req, res) => {
           title: 'VF 720p',
           url: `${base}/hls/master.m3u8`,
           behaviorHints: {
+            notWebReady: true,
             proxyHeaders: { request: { Referer: 'https://player.example/', Host: 'x' } },
           },
         },
@@ -452,6 +453,9 @@ it('turns SRT and ASS subtitles into WebVTT', async () => {
 
 it('reads a Jellyfin episode for the player and reports where it stopped', async () => {
   updateSettings({ jellyfinUrl: base, jellyfinApiKey: 'jf-key', jellyfinUser: '' });
+  const preferred = { profile: {}, maxBitrate: 120_000_000, audioLanguage: 'fr' };
+  expect((await play.playbackInfo(ITEM, preferred)).audioIndex).toBe(2);
+  expect((await play.playbackInfo(ITEM, { ...preferred, audioIndex: 1 })).audioIndex).toBe(1);
   const info = await play.playbackInfo(ITEM, { profile: {}, maxBitrate: 120_000_000 });
   // Jellyfin decides (here: transcode); its URL goes through Bunko without the API key.
   expect(info.playMethod).toBe('transcode');
@@ -517,3 +521,69 @@ it('waits for a slow aggregating extension instead of dropping it', async () => 
   expect(result.streams.map((s) => s.name)).toEqual(['Slow']);
   updateSettings({ videoAddons: [ADDON()] });
 }, 30_000);
+
+it('respects per-kind version and language overrides without leaking across the cache', async () => {
+  seedAnimeIds(compact([{ anilist_id: 5, type: 'TV', kitsu_id: 77, imdb_id: ['tt5'] }]));
+  updateSettings({
+    videoAddons: [ADDON()],
+    videoPreferences: { anime: { audio: 'dubbed', language: 'fr' } },
+  });
+  try {
+    expect(publicSettings().videoPreferences.anime?.language).toBe('fr');
+    const dubbed = await addons.episodeStreams(5, 3, 'en');
+    expect(dubbed.streams[0]).toMatchObject({ name: 'H', version: 'dub', versionLanguage: 'fr' });
+    updateSettings({ videoPreferences: { anime: { audio: 'original', language: 'en' } } });
+    expect((await addons.episodeStreams(5, 3, 'fr')).streams[0].name).toBe('EN');
+  } finally {
+    updateSettings({ videoPreferences: {} });
+  }
+});
+
+it('recognizes explicit subtitle and audio languages independently of the interface', () => {
+  for (const [label, lang] of [
+    ['EN SUB', 'en'],
+    ['Sub FR', 'fr'],
+    ['ES SUB', 'es'],
+    ['SUB DE', 'de'],
+    ['ITA SUB', 'it'],
+  ]) {
+    expect(addons.versionOf(label, lang), label).toBe('sub');
+    expect(addons.versionOf(label, lang === 'en' ? 'fr' : 'en'), label).toBe('other');
+  }
+  expect(addons.versionOf('1080p [EN]', 'en')).toBe('dub');
+  expect(addons.versionOf('1080p [EN]', 'fr')).toBe('other');
+  expect(addons.versionOf('Film en streaming', 'fr')).toBeNull();
+});
+
+it('uses declared language tags and does not mistake WEB-DL for dual audio', () => {
+  expect(addons.streamVersion('WEB-DL 1080p', 'fr', 'en-US')).toMatchObject({
+    version: 'other',
+    versionMode: 'dub',
+    versionLanguage: 'en',
+  });
+  expect(addons.streamVersion('SUB', 'es', 'spa')).toMatchObject({
+    version: 'sub',
+    versionLanguage: 'es',
+  });
+  expect(addons.versionOf('WEB-DL VOSTFR', 'fr')).toBe('sub');
+  expect(addons.versionOf('1080p MULTI VF', 'de')).toBe('multi');
+});
+
+it('validates per-type settings and rejects unknown categories or unsupported options', async () => {
+  const { settingsPatch } = await import('@/lib/validation');
+  const valid = {
+    videoPreferences: {
+      series: { audio: 'dubbed', language: 'de' },
+      animation: { audio: 'vo' },
+      'extension:clips': { language: 'it' },
+    },
+  };
+  expect(settingsPatch.parse(valid)).toEqual(valid);
+  for (const value of [
+    { other: { audio: 'vo' } },
+    { 'extension:bad/id': { audio: 'vo' } },
+    { anime: { audio: 'bad' } },
+    { movies: { language: 'zz' } },
+  ])
+    expect(settingsPatch.safeParse({ videoPreferences: value }).success).toBe(false);
+});

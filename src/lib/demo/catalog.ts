@@ -1372,6 +1372,7 @@ export function createInitialSettings(): PublicSettings {
     ],
     videoAudio: 'original',
     videoAnyLanguage: false,
+    videoPreferences: {},
     jellyfinLibraries: { 'jf-anime': 'anime', 'jf-series': 'series', 'jf-movies': 'movies' },
     autoImportJellyfin: true,
     tradocUrl: '',

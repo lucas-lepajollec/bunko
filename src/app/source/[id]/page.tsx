@@ -34,7 +34,7 @@ export default function SourcePage() {
 
 function SourcePageContent() {
   const { id } = useParams<{ id: string }>();
-  const { t, n } = useI18n();
+  const { sourceLanguage, t, n } = useI18n();
   const sources = useApi<SourceInfo[]>('/api/sources');
   const filters = useApi<SourceFilter[]>(`/api/sources/${id}/filters`);
   const source = sources.data?.find((s) => s.id === id);
@@ -87,7 +87,7 @@ function SourcePageContent() {
           )}
           <div className="flex min-w-0 flex-col gap-1.5">
             <span className="text-muted text-[11px] tracking-[0.16em] uppercase md:text-xs">
-              {t('source.kicker', { lang: (info?.lang ?? '').toUpperCase() })}
+              {t('source.kicker', { lang: sourceLanguage(info?.lang ?? '') })}
             </span>
             <h1 className="font-display truncate text-[34px] leading-none font-extrabold tracking-[-0.04em] md:text-[52px]">
               {info?.name ?? '…'}

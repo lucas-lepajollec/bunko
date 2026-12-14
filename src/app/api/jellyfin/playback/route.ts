@@ -15,6 +15,7 @@ export const PUT = route(async (r) => {
         profile: z.record(z.string(), z.unknown()),
         maxBitrate: z.number().int().min(100_000).max(400_000_000),
         startMs: z.number().min(0).max(1e9).optional(),
+        audioLanguage: z.enum(['en', 'fr', 'es', 'de', 'it']).optional(),
         audioIndex: z.number().int().min(0).max(999).nullable().optional(),
         subtitleIndex: z.number().int().min(-1).max(999).nullable().optional(),
         noDirect: z.boolean().optional(),

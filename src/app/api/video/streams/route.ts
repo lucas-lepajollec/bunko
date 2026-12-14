@@ -1,5 +1,6 @@
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+import { VIDEO_KINDS } from '@/domain/video-preferences';
 import { z } from 'zod';
 import { json, route } from '@/lib/api';
 import { episodeStreams, titleStreams } from '@/lib/video-addons';
@@ -13,6 +14,11 @@ import { extensionStreams } from '@/lib/extension-catalog';
 export const GET = route(async (r) => {
   const q = z
     .object({
+      kind: z.enum(VIDEO_KINDS).optional(),
+      section: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9_-]{0,39}$/)
+        .optional(),
       ext: z
         .string()
         .max(800)
@@ -37,11 +43,19 @@ export const GET = route(async (r) => {
     return json(
       subtitlesOnly
         ? { streams: [], subtitles: [], errors: [] }
-        : await extensionStreams(q.ext, q.lang, q.episode, r.signal, q.season),
+        : await extensionStreams(q.ext, q.lang, q.episode, r.signal, q.season, q.kind, q.section),
     );
   if (q.anilist && q.episode)
     return json(
-      await episodeStreams(q.anilist, q.episode, q.lang, r.signal, q.film === '1', subtitlesOnly),
+      await episodeStreams(
+        q.anilist,
+        q.episode,
+        q.lang,
+        r.signal,
+        q.film === '1',
+        subtitlesOnly,
+        q.kind,
+      ),
     );
   if (q.imdb || q.tmdb)
     return json(
@@ -51,6 +65,7 @@ export const GET = route(async (r) => {
         q.lang,
         r.signal,
         subtitlesOnly,
+        q.kind,
       ),
     );
   return json({ streams: [], subtitles: [], errors: [] });

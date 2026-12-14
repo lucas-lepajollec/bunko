@@ -1,3 +1,4 @@
+import { languageOf } from '@/i18n/source-language';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { PlaybackInfo } from '@/types/shared';
@@ -100,6 +101,7 @@ export async function playbackInfo(
     maxBitrate: number;
     startMs?: number;
     audioIndex?: number | null;
+    audioLanguage?: string;
     subtitleIndex?: number | null;
     /** The browser failed on the original file: ask for a transcode (jellyfin-web's retry). */
     noDirect?: boolean;
@@ -114,6 +116,22 @@ export async function playbackInfo(
       : 0;
   // Opening resumes where Jellyfin left off; a stream change passes the current position.
   const startMs = options.startMs ?? resumeMs;
+  // Resolve the preference before opening a playback session. A static file cannot
+  // select a non-default track, so ask the server to remux that choice.
+  const tracks = item.MediaSources?.length === 1 ? item.MediaSources[0].MediaStreams : undefined;
+  const preferred =
+    options.audioLanguage &&
+    tracks?.find(
+      (track) =>
+        track.Type === 'Audio' && languageOf(track.Language ?? undefined) === options.audioLanguage,
+    );
+  const audioIndex = options.audioIndex ?? (preferred ? preferred.Index : undefined);
+  const noDirect =
+    options.noDirect ||
+    (audioIndex != null &&
+      !tracks?.some(
+        (track) => track.Type === 'Audio' && track.Index === audioIndex && track.IsDefault,
+      ));
   const answer = z
     .object({
       PlaySessionId: z.string().nullable().optional(),
@@ -128,15 +146,15 @@ export async function playbackInfo(
           DeviceProfile: options.profile,
           MaxStreamingBitrate: options.maxBitrate,
           StartTimeTicks: Math.round(startMs * TICKS_PER_MS),
-          ...(options.audioIndex != null ? { AudioStreamIndex: options.audioIndex } : {}),
+          ...(audioIndex != null ? { AudioStreamIndex: audioIndex } : {}),
           // Only image subtitles are burned in by Jellyfin; text ones are drawn by the browser.
           // Leaving the index unset made Jellyfin burn its default track under Bunko's own
           // text track (subtitles twice).
           SubtitleStreamIndex: options.subtitleIndex ?? -1,
           IsPlayback: true,
           AutoOpenLiveStream: true,
-          EnableDirectPlay: !options.noDirect,
-          EnableDirectStream: !options.noDirect,
+          EnableDirectPlay: !noDirect,
+          EnableDirectStream: !noDirect,
           EnableTranscoding: true,
           AllowVideoStreamCopy: true,
           AllowAudioStreamCopy: true,
@@ -149,8 +167,7 @@ export async function playbackInfo(
   const streams = source.MediaStreams ?? [];
   const label = (s: (typeof streams)[number]) =>
     s.DisplayTitle || s.Title || s.Language || `#${s.Index}`;
-  const direct =
-    !options.noDirect && Boolean(source.SupportsDirectPlay || source.SupportsDirectStream);
+  const direct = !noDirect && Boolean(source.SupportsDirectPlay || source.SupportsDirectStream);
   const container = (source.Container ?? 'mp4').split(',')[0];
   const playUrl = direct
     ? `/api/jellyfin/stream/Videos/${itemId}/stream.${container}?${new URLSearchParams({
@@ -177,7 +194,7 @@ export async function playbackInfo(
     resumeMs,
     startMs,
     height: streams.find((s) => s.Type === 'Video')?.Height ?? null,
-    audioIndex: options.audioIndex ?? source.DefaultAudioStreamIndex ?? null,
+    audioIndex: audioIndex ?? source.DefaultAudioStreamIndex ?? null,
     subtitleIndex:
       options.subtitleIndex !== undefined
         ? options.subtitleIndex

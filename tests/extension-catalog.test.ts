@@ -13,7 +13,7 @@ enterFixtureTenant();
 const { db, track } = await import('@/lib/db');
 const { inTenant } = await import('@/lib/tenant-context');
 const { emptyMedia } = await import('@/lib/media');
-const { updateSettings } = await import('@/lib/settings');
+const { updateSettings, publicSettings } = await import('@/lib/settings');
 const catalog = await import('@/lib/extension-catalog');
 
 const calls: string[] = [];
@@ -147,8 +147,12 @@ const server: Server = createServer((req, res) => {
           name: 'Fixture Proxy',
           title: 'VF 720p',
           url: `${base}/proxy/fixture.m3u8`,
-          behaviorHints: { proxyHeaders: { request: { Referer: 'https://player.example/' } } },
+          behaviorHints: {
+            notWebReady: true,
+            proxyHeaders: { request: { Referer: 'https://player.example/' } },
+          },
         },
+        { name: 'Original', title: 'VO', url: 'https://cdn.example/original.mp4' },
         { name: 'Fixture Torrent', title: 'VOSTFR', infoHash: 'fixture-hash' },
       ],
     });
@@ -236,6 +240,56 @@ it('plays extension streams through safe links and maps real release dates', asy
     expect(direct.url).toBe('https://cdn.example/fixture.mp4');
     const proxied = streams.streams.find((stream) => stream.name === 'Fixture Proxy')!;
     expect(proxied.url).toBeNull();
+    expect(proxied).toMatchObject({ webReady: true, autoplay: true });
+    expect(streams.streams.find((s) => s.name === 'Original')?.autoplay).toBe(false);
+    updateSettings({
+      videoPreferences: { extension: { audio: 'vo' }, anime: { language: 'fr', audio: 'dubbed' } },
+    });
+    try {
+      expect((await catalog.extensionStreams(movie.id, 'en')).streams[0]).toMatchObject({
+        name: 'Original',
+        autoplay: true,
+      });
+      const native = await catalog.extensionStreams(
+        movie.id,
+        'en',
+        undefined,
+        undefined,
+        undefined,
+        'anime',
+      );
+      expect(native.streams[0]).toMatchObject({
+        name: 'Fixture Proxy',
+        version: 'dub',
+        versionLanguage: 'fr',
+        autoplay: true,
+      });
+    } finally {
+      updateSettings({ videoPreferences: {} });
+    }
+    updateSettings({
+      videoPreferences: { 'extension:scenes': { audio: 'dubbed', language: 'fr' } },
+    });
+    try {
+      expect((await catalog.extensionStreams(movie.id, 'en')).streams[0].name).toBe(
+        'Fixture Proxy',
+      );
+      updateSettings({ adultMode: false });
+      expect(publicSettings().videoPreferences).not.toHaveProperty('extension:scenes');
+      updateSettings({ videoPreferences: { movies: { audio: 'vo' } } });
+      updateSettings({ adultMode: true });
+      expect(publicSettings().videoPreferences['extension:scenes']?.language).toBe('fr');
+    } finally {
+      updateSettings({ adultMode: true, videoPreferences: {} });
+    }
+    updateSettings({ videoAnyLanguage: true });
+    try {
+      const any = await catalog.extensionStreams(movie.id, 'fr');
+      expect(any.streams.find((s) => s.name === 'Original')?.autoplay).toBe(true);
+      expect(any.streams.find((s) => s.kind === 'torrent')?.autoplay).toBe(false);
+    } finally {
+      updateSettings({ videoAnyLanguage: false });
+    }
     expect(proxied.relayUrl).toMatch(/^\/api\/video\/relay\/[\w-]+$/);
     expect(JSON.stringify(streams)).not.toContain(base);
     expect(streams.streams.find((stream) => stream.name === 'Fixture Torrent')?.kind).toBe(

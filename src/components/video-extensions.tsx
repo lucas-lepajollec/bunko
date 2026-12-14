@@ -6,6 +6,13 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { toast } from './notify';
 import { Dot, Segmented, cx, errorText, smallButton } from './ui';
 import { Switch } from './work-settings';
+import {
+  VIDEO_KINDS,
+  type VideoPreferenceKey,
+  type VideoPreference,
+} from '@/domain/video-preferences';
+import { UI_LANGUAGES, isUiLanguage } from '@/i18n/messages';
+import { Select } from './select';
 import { useRelativeTime } from './time';
 
 type Settings = PublicSettings;
@@ -14,6 +21,126 @@ const HEALTH_LABEL = {
   warning: 'video.healthWarning',
   down: 'video.healthDown',
 } as const;
+
+export function VideoPlaybackSettings({
+  settings,
+  onSaved,
+}: {
+  settings: Settings;
+  onSaved: (s: Settings) => unknown;
+}) {
+  const { t, sourceLanguage } = useI18n();
+  const [saving, setSaving] = useState(false);
+  const rows: { kind: VideoPreferenceKey; name: string }[] = [
+    ...VIDEO_KINDS.map((kind) => ({ kind, name: t(`kind.${kind}`) })),
+    ...(settings.extensionSections ?? []).map((section) => ({
+      kind: `extension:${section.id}` as const,
+      name: section.name,
+    })),
+  ];
+  const setPreference = async (kind: VideoPreferenceKey, change: VideoPreference) => {
+    const videoPreferences = { ...settings.videoPreferences };
+    const next = { ...videoPreferences[kind], ...change };
+    if (next.audio || next.language) videoPreferences[kind] = next;
+    else delete videoPreferences[kind];
+    setSaving(true);
+    try {
+      await onSaved(await send<Settings>('/api/settings', 'PATCH', { videoPreferences }));
+    } catch (err) {
+      toast({ tone: 'bad', text: errorText(t, err) });
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium">{t('video.audio')}</span>
+        <div className="max-w-sm">
+          <Segmented
+            label={t('video.audio')}
+            value={settings.videoAudio ?? 'original'}
+            items={[
+              { id: 'original', label: t('video.audioOriginal') },
+              { id: 'dubbed', label: t('video.audioDubbed') },
+            ]}
+            onChange={async (videoAudio) => {
+              try {
+                onSaved(await send<Settings>('/api/settings', 'PATCH', { videoAudio }));
+              } catch (err) {
+                toast({ tone: 'bad', text: errorText(t, err) });
+              }
+            }}
+          />
+        </div>
+        <span className="text-muted text-xs leading-relaxed">{t('video.audioHint')}</span>
+      </div>
+      <fieldset disabled={saving} className="min-w-0 space-y-3">
+        <legend className="text-sm font-medium">{t('video.byKind')}</legend>
+        <p className="text-muted text-xs leading-relaxed">{t('video.byKindHint')}</p>
+        {rows.map(({ kind, name }) => {
+          const pref = settings.videoPreferences?.[kind];
+          return (
+            <div
+              key={kind}
+              className="grid min-w-0 grid-cols-2 items-center gap-2 sm:grid-cols-[1fr_1.4fr_1.2fr]"
+            >
+              <span className="col-span-2 min-w-0 text-sm [overflow-wrap:anywhere] sm:col-span-1">
+                {name}
+              </span>
+              <Select
+                label={`${name} · ${t('video.audio')}`}
+                value={pref?.audio ?? ''}
+                options={[
+                  { value: '', label: t('video.inherit') },
+                  { value: 'original', label: t('video.audioOriginal') },
+                  { value: 'dubbed', label: t('video.audioDubbed') },
+                  { value: 'vo', label: t('video.raw') },
+                ]}
+                onChange={(v) =>
+                  void setPreference(kind, {
+                    audio: v === 'original' || v === 'dubbed' || v === 'vo' ? v : undefined,
+                  })
+                }
+              />
+              <Select
+                label={`${name} · ${t('video.language')}`}
+                value={pref?.language ?? ''}
+                options={[
+                  {
+                    value: '',
+                    label: t(kind.startsWith('extension:') ? 'video.inherit' : 'settings.language'),
+                  },
+                  ...UI_LANGUAGES.map(({ id }) => ({ value: id, label: sourceLanguage(id) })),
+                ]}
+                onChange={(v) =>
+                  void setPreference(kind, { language: isUiLanguage(v) ? v : undefined })
+                }
+              />
+            </div>
+          );
+        })}
+      </fieldset>
+      <div className="flex items-start justify-between gap-4">
+        <span className="flex flex-col gap-0.5">
+          <span className="text-sm font-medium">{t('video.anyLanguage')}</span>
+          <span className="text-muted text-xs leading-relaxed">{t('video.anyLanguageHint')}</span>
+        </span>
+        <Switch
+          label={t('video.anyLanguage')}
+          checked={settings.videoAnyLanguage ?? false}
+          onChange={async (videoAnyLanguage) => {
+            try {
+              onSaved(await send<Settings>('/api/settings', 'PATCH', { videoAnyLanguage }));
+            } catch (err) {
+              toast({ tone: 'bad', text: errorText(t, err) });
+            }
+          }}
+        />
+      </div>
+    </div>
+  );
+}
 
 /**
  * Video extensions (Stremio addon protocol): the user adds the addons they choose by manifest
@@ -47,44 +174,7 @@ export function VideoExtensions({
   return (
     <div className="flex flex-col gap-5">
       <p className="text-mid text-sm leading-relaxed">{t('video.addonsBody')}</p>
-      <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium">{t('video.audio')}</span>
-        <div className="max-w-sm">
-          <Segmented
-            label={t('video.audio')}
-            value={settings.videoAudio ?? 'original'}
-            items={[
-              { id: 'original', label: t('video.audioOriginal') },
-              { id: 'dubbed', label: t('video.audioDubbed') },
-            ]}
-            onChange={async (videoAudio) => {
-              try {
-                onSaved(await send<Settings>('/api/settings', 'PATCH', { videoAudio }));
-              } catch (err) {
-                toast({ tone: 'bad', text: errorText(t, err) });
-              }
-            }}
-          />
-        </div>
-        <span className="text-muted text-xs leading-relaxed">{t('video.audioHint')}</span>
-      </div>
-      <div className="flex items-start justify-between gap-4">
-        <span className="flex flex-col gap-0.5">
-          <span className="text-sm font-medium">{t('video.anyLanguage')}</span>
-          <span className="text-muted text-xs leading-relaxed">{t('video.anyLanguageHint')}</span>
-        </span>
-        <Switch
-          label={t('video.anyLanguage')}
-          checked={settings.videoAnyLanguage ?? false}
-          onChange={async (videoAnyLanguage) => {
-            try {
-              onSaved(await send<Settings>('/api/settings', 'PATCH', { videoAnyLanguage }));
-            } catch (err) {
-              toast({ tone: 'bad', text: errorText(t, err) });
-            }
-          }}
-        />
-      </div>
+      <VideoPlaybackSettings settings={settings} onSaved={onSaved} />
       <ul className="flex flex-col gap-2">
         {list.map((a) => (
           <li key={a.id} className="flex flex-col gap-3 rounded-2xl bg-white/[0.04] px-4 py-3">

@@ -1,4 +1,12 @@
 'use client';
+import { kindOfMedia } from '@/domain/kinds';
+import {
+  VIDEO_KINDS,
+  videoPreference,
+  type VideoKind,
+  type VideoPreference,
+} from '@/domain/video-preferences';
+import { languageOf } from '@/i18n/source-language';
 import type Hls from 'hls.js';
 import {
   Fragment,
@@ -10,9 +18,11 @@ import {
   useState,
   type RefObject,
 } from 'react';
+import { bestStream, browserPlayable, mergeStreams } from '@/lib/client/playback';
 import { preload } from 'swr';
 import type {
   ContinueMedia,
+  PublicSettings,
   PlaybackInfo,
   VideoAddon,
   VideoStream,
@@ -36,23 +46,9 @@ import { Spinner, cx } from './ui';
 import { EnhanceLayer, type EnhanceChoice } from './video-enhance';
 import { useIntegrationName } from './integration-logo';
 
-/** ISO 639 codes Jellyfin uses for each interface language. */
-const LANGUAGE_CODES: Record<string, string[]> = {
-  fr: ['fre', 'fra', 'fr'],
-  en: ['eng', 'en'],
-  es: ['spa', 'es'],
-  de: ['ger', 'deu', 'de'],
-  it: ['ita', 'it'],
-};
 export type PlaySource =
   | { kind: 'jellyfin'; itemId: string }
   | { kind: 'stream'; stream: VideoStream; subtitles: VideoSubtitle[] };
-const browserPlayable = (s: VideoStream) => s.kind === 'direct' || s.kind === 'hls';
-/** Next stream to start by itself: ones the browser should decode before the doubtful ones. */
-const bestStream = (streams: VideoStream[], skip: string[] = []) => {
-  const open = streams.filter((s) => browserPlayable(s) && s.autoplay && !skip.includes(s.id));
-  return open.find((s) => s.webReady) ?? open[0];
-};
 /** Automatic tries before the source list is shown (each stream may fail in the browser). */
 const AUTO_TRIES = 4;
 /** A stream that shows no picture within this time is treated as failed (next one tried). */
@@ -96,37 +92,25 @@ function sendMetrics(
     errorType: m.error,
   }).catch(() => undefined);
 }
-/** One list of streams from several sources: the first ones first, loading until all answer. */
-function mergeStreams(
-  local: { data?: VideoStreams; isLoading: boolean },
-  remote: { data?: VideoStreams; isLoading: boolean },
-  hasLocal: boolean,
-): { data?: VideoStreams; isLoading: boolean; more: boolean } {
-  const parts = [hasLocal ? local.data : undefined, remote.data].filter((p): p is VideoStreams =>
-    Boolean(p),
+function playbackKind(episode: PlayerEpisode): VideoKind {
+  const kind = episode.resume && kindOfMedia(episode.resume.media);
+  return (
+    VIDEO_KINDS.find((k) => k === kind) ??
+    (episode.streamsUrl
+      ? 'extension'
+      : episode.seasonAnilistId
+        ? 'anime'
+        : episode.isFilm
+          ? 'movies'
+          : 'series')
   );
-  const localDone = !hasLocal || Boolean(local.data) || !local.isLoading;
-  const remoteDone = Boolean(remote.data) || !remote.isLoading;
-  // A work with server sources plays as soon as they answer, without waiting for extensions;
-  // otherwise the list is ready once every source answered (or failed).
-  const ready =
-    Boolean(hasLocal && local.data?.streams.length) ||
-    (localDone && remoteDone && parts.length > 0);
-  return {
-    data: ready
-      ? {
-          streams: parts.flatMap((p) => p.streams),
-          subtitles: parts.flatMap((p) => p.subtitles),
-          errors: parts.flatMap((p) => p.errors),
-        }
-      : undefined,
-    isLoading: !ready && !(localDone && remoteDone),
-    // Sources still answering while the list already shows.
-    more: ready && !(localDone && remoteDone),
-  };
 }
-export const streamsPath = (episode: PlayerEpisode, language: string) =>
-  episode.streamsUrl
+
+export function streamsPath(episode: PlayerEpisode, language: string, settings?: PublicSettings) {
+  const kind = playbackKind(episode);
+  const section = kind === 'extension' ? episode.resume?.media.extensionSection?.id : undefined;
+  const pref = videoPreference(settings, kind, language, section);
+  const path = episode.streamsUrl
     ? `${episode.streamsUrl}${episode.streamsUrl.includes('?') ? '&' : '?'}lang=${language}`
     : episode.seasonAnilistId
       ? `/api/video/streams?anilist=${episode.seasonAnilistId}&episode=${episode.episode}${episode.isFilm ? '&film=1' : ''}&lang=${language}`
@@ -140,6 +124,12 @@ export const streamsPath = (episode: PlayerEpisode, language: string) =>
             lang: language,
           }).toString()}`
         : null;
+  // Include preferences in the SWR key so changing them cannot reuse the previous order.
+  return (
+    path &&
+    `${path}&kind=${kind}${section ? '&section=' + encodeURIComponent(section) : ''}&pref=${pref.audio}-${pref.language}-${Number(!!settings?.videoAnyLanguage)}`
+  );
+}
 
 /** Key of an episode's saved position (`anilist:21:3`, `tt0944947:1:2`, `tmdb:550`, `ext:…:1`). */
 export const positionKey = (e: PlayerEpisode) => {
@@ -231,6 +221,13 @@ export function Player({
   onNext?: () => void;
 }) {
   const { t, language } = useI18n();
+  const settings = useApi<PublicSettings>('/api/settings').data;
+  const preference = videoPreference(
+    settings,
+    playbackKind(episode),
+    language,
+    episode.resume?.media.extensionSection?.id,
+  );
   useStatusBarColor('#000000');
   const [source, setSource] = useState<PlaySource | null>(
     episode.jellyfinItemId ? { kind: 'jellyfin', itemId: episode.jellyfinItemId } : null,
@@ -239,10 +236,11 @@ export function Player({
   // Without a library copy the best stream starts by itself, and the next one if it fails.
   const [autoPick, setAutoPick] = useState(!episode.jellyfinItemId);
   const [auto, setAuto] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [tried, setTried] = useState<string[]>([]);
   const [showTorrents, setShowTorrents] = useState(false);
   const wanted = picking || !episode.jellyfinItemId;
-  const remote = useApi<VideoStreams>(wanted ? streamsPath(episode, language) : null);
+  const remote = useApi<VideoStreams>(wanted ? streamsPath(episode, language, settings) : null);
   // Sources of the servers holding the work (Stash…) come first, beside the extensions' streams
   // rather than in their place.
   const local = useApi<VideoStreams>(
@@ -252,7 +250,8 @@ export function Player({
   );
   const streams = mergeStreams(local, remote, Boolean(episode.localStreamsUrl));
   // Played from the media server: the subtitle extensions' subtitles too, beside its own.
-  const serverSubsPath = source?.kind === 'jellyfin' ? streamsPath(episode, language) : null;
+  const serverSubsPath =
+    source?.kind === 'jellyfin' ? streamsPath(episode, language, settings) : null;
   const serverExtensionSubs = useApi<VideoStreams>(
     serverSubsPath ? `${serverSubsPath}&only=subtitles` : null,
     { revalidateOnFocus: false },
@@ -261,7 +260,7 @@ export function Player({
   const [failedAll, setFailedAll] = useState<StreamError | null>(null);
   // A new episode (next) starts from its own best source.
   // Parents rebuild the episode object on every refresh: only a different episode resets.
-  const episodeKey = `${episode.title}|${episode.label}|${episode.jellyfinItemId ?? ''}`;
+  const episodeKey = `${positionKey(episode) ?? episode.title}|${episode.label}|${episode.jellyfinItemId ?? ''}`;
   const [current, setCurrent] = useState(episodeKey);
   if (current !== episodeKey) {
     setCurrent(episodeKey);
@@ -273,6 +272,10 @@ export function Player({
     setFailedAll(null);
   }
   const play = (stream: VideoStream, automatic: boolean) => {
+    // A manual retry of the same failed URL needs a fresh media element and startup timer.
+    if (!automatic && source?.kind === 'stream' && source.stream.id === stream.id && failedAll)
+      setRetry((n) => n + 1);
+    setAutoPick(false);
     setSource({ kind: 'stream', stream, subtitles: streams.data?.subtitles ?? [] });
     setPicking(false);
     setAuto(automatic);
@@ -289,9 +292,20 @@ export function Player({
   useEffect(() => {
     if (source && metrics.current.selected === null) metrics.current.selected = performance.now();
   }, [source]);
-  if (autoPick && streams.data) {
-    setAutoPick(false);
-    const first = bestStream(streams.data.streams);
+  useEffect(() => {
+    if (
+      autoPick &&
+      tried.length &&
+      !streams.more &&
+      !bestStream(streams.data?.streams ?? [], tried)
+    ) {
+      sendMetrics(metrics.current, 'failed', null);
+      setFailedAll(metrics.current.error);
+      setAutoPick(false);
+    }
+  }, [autoPick, tried, streams.more, streams.data]);
+  if (current === episodeKey && autoPick && streams.data) {
+    const first = bestStream(streams.data.streams, tried);
     if (first) play(first, true);
   }
   /** The stream failed in the browser: the next automatic one, or a clear message. */
@@ -306,12 +320,18 @@ export function Player({
       play(following, true);
       return true;
     }
+    if (auto && streams.more && done.length < AUTO_TRIES) {
+      metrics.current.fallbacks++;
+      // Keep the failed screen mounted until the other provider answers.
+      setAutoPick(true);
+      return true;
+    }
     sendMetrics(metrics.current, 'failed', null);
     setFailedAll(type);
     return false;
   };
   // Near the end, the next episode's sources are looked up (the list only, no video).
-  const nextPath = next ? streamsPath(next, language) : null;
+  const nextPath = next ? streamsPath(next, language, settings) : null;
   const finishing = () => {
     if (nextPath && !next?.jellyfinItemId) void preload(nextPath, (p: string) => api(p));
     // Watched: "Pick up" moves on to the next episode, or leaves the row after the last one.
@@ -341,8 +361,14 @@ export function Player({
     >
       {source && (
         <Screen
-          key={source.kind === 'jellyfin' ? source.itemId : source.stream.id}
+          key={
+            source.kind === 'jellyfin'
+              ? source.itemId
+              : `${episodeKey}:${source.stream.id}:${retry}`
+          }
           source={source}
+          playbackLanguage={preference.language}
+          audioPreference={preference.audio}
           streams={shown}
           tried={tried}
           onPickStream={(s) => play(s, false)}
@@ -451,7 +477,7 @@ function SearchingScreen({ episode, onClose }: { episode: PlayerEpisode; onClose
           />
         )}
         <span className="flex flex-col gap-1">
-          <span className="font-display text-[30px] leading-none font-bold md:text-[40px]">
+          <span className="font-display line-clamp-3 text-[26px] leading-tight font-bold [overflow-wrap:anywhere] md:text-[40px]">
             {episode.title}
           </span>
           <span className="text-[15px] text-white/75">{episode.label}</span>
@@ -510,7 +536,13 @@ function SourceSheet({
   onJellyfin: () => void;
   onPick: (s: VideoStream) => void;
 }) {
-  const { t, n } = useI18n();
+  const { t, n, language, sourceLanguage } = useI18n();
+  const versionLabel = (v: string) => {
+    const code = streams.find((s) => s.version === v)?.versionLanguage;
+    if ((v === 'sub' || v === 'dub') && code && code !== language)
+      return `${t(v === 'sub' ? 'video.subLabel' : 'video.audioLabel')} · ${sourceLanguage(code)}`;
+    return t(`player.version.${v}`);
+  };
   const [filter, setFilter] = useState<string>('all');
   const versions = [...new Set(streams.map((s) => s.version ?? 'unknown'))];
   const hd = streams.some((s) => (s.quality ?? 0) >= 1080);
@@ -579,11 +611,7 @@ function SourceSheet({
                   : 'bg-white/[0.07] text-white/80 hover:bg-white/[0.12]',
               )}
             >
-              {f === 'all'
-                ? t('player.filterAll')
-                : f === 'hd'
-                  ? '1080p+'
-                  : t(`player.version.${f}`)}
+              {f === 'all' ? t('player.filterAll') : f === 'hd' ? '1080p+' : versionLabel(f)}
             </button>
           ))}
         </div>
@@ -632,7 +660,7 @@ function SourceSheet({
         {groups.map((g) => (
           <Fragment key={g.v}>
             <li className="px-2 pt-2.5 pb-0.5 text-[11px] font-semibold tracking-[0.14em] text-white/55 uppercase">
-              {t(`player.version.${g.v}`)} · {n(g.items.length)}
+              {versionLabel(g.v)} · {n(g.items.length)}
             </li>
             {g.items.map((s) => {
               const playable = browserPlayable(s);
@@ -675,6 +703,12 @@ function SourceSheet({
                         {active && <Badge strong>{t('player.playing')}</Badge>}
                         {failed && <Badge>{t('player.failedShort')}</Badge>}
                       </span>
+                      {s.versionLanguage && (s.version === 'other' || s.version === 'vo') && (
+                        <span className="text-xs text-white/75">
+                          {t(s.versionMode === 'sub' ? 'video.subLabel' : 'video.audioLabel')} ·{' '}
+                          {sourceLanguage(s.versionLanguage)}
+                        </span>
+                      )}
                       {s.title && (
                         <span className="line-clamp-2 text-xs whitespace-pre-line text-white/55">
                           {s.title}
@@ -708,7 +742,9 @@ function SourceSheet({
       </ul>
       {streams.length > 0 && (
         <p className="border-t border-white/[0.08] px-5 py-3 text-[11.5px] text-white/50">
-          {t('player.versionsEstimated')}
+          {!current && !loading && !best && streams.some(browserPlayable)
+            ? t('video.anyLanguageHint')
+            : t('player.versionsEstimated')}
         </p>
       )}
     </div>
@@ -741,6 +777,8 @@ function Badge({
 }
 
 function Screen({
+  playbackLanguage,
+  audioPreference,
   source,
   streams,
   tried,
@@ -757,6 +795,8 @@ function Screen({
   nextLabel,
 }: {
   source: PlaySource;
+  playbackLanguage: string;
+  audioPreference: VideoPreference['audio'];
   streams: VideoStream[];
   tried: string[];
   onPickStream: (s: VideoStream) => void;
@@ -775,7 +815,7 @@ function Screen({
   /** The next episode's label ("Ép. 7") for its button. */
   nextLabel?: string | null;
 }) {
-  const { t, language } = useI18n();
+  const { t, sourceLanguage } = useI18n();
   const integrationName = useIntegrationName();
   const video = useRef<HTMLVideoElement>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -874,8 +914,8 @@ function Screen({
   const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Streams of an HLS extension source (audio / subtitle tracks the playlist carries).
   const [hlsTracks, setHlsTracks] = useState<{
-    audio: { id: number; name: string }[];
-    subtitles: { id: number; name: string }[];
+    audio: { id: number; name: string; lang?: string }[];
+    subtitles: { id: number; name: string; lang?: string }[];
     audioId: number;
     subtitleId: number;
     /** Variants of a multi-quality playlist; `levelId` -1 = automatic. */
@@ -909,6 +949,7 @@ function Screen({
       profile: deviceProfile(),
       maxBitrate: request.bitrate,
       ...(request.startMs !== undefined ? { startMs: Math.round(request.startMs) } : {}),
+      ...(audioPreference === 'dubbed' ? { audioLanguage: playbackLanguage } : {}),
       ...(request.audio != null ? { audioIndex: request.audio } : {}),
       ...(request.burn !== undefined ? { subtitleIndex: request.burn } : {}),
       ...(request.noDirect ? { noDirect: true } : {}),
@@ -923,25 +964,23 @@ function Screen({
       live = false;
     };
     // Only the item and the requested streams matter: a re-render never reopens playback.
-  }, [jellyfinItem, request, t]);
+  }, [jellyfinItem, request, t, audioPreference, playbackLanguage]);
   const audioIndex = p?.audioIndex ?? p?.audio.find((a) => a.default)?.index ?? null;
-  // VOSTFR by default: subtitles in the interface language when the audio is in another one.
-  const codes = LANGUAGE_CODES[language] ?? [];
-  const audioLanguage = p?.audio.find((a) => a.index === audioIndex)?.language ?? null;
-  const preferredSub =
-    audioLanguage && codes.includes(audioLanguage.toLowerCase())
-      ? null
-      : (p?.subtitles.find((s) => s.text && codes.includes((s.language ?? '').toLowerCase()))
-          ?.index ?? null);
+  const audioLanguage = p?.audio.find((a) => a.index === audioIndex)?.language;
+  const preferredSub = p?.subtitles.find(
+    (s) => s.text && languageOf(s.language ?? undefined) === playbackLanguage,
+  );
   const subtitleIndex =
     subtitle !== undefined
       ? subtitle
-      : // Jellyfin's default only when it is a text track (image ones need a burned stream).
-        (p?.subtitles.find(
-          (s) => s.index === p.subtitleIndex && (s.text || request.burn === s.index),
-        )?.index ??
-        p?.subtitles.find((s) => s.default && s.text)?.index ??
-        preferredSub);
+      : audioPreference === 'vo' || languageOf(audioLanguage ?? undefined) === playbackLanguage
+        ? null
+        : (preferredSub?.index ??
+          p?.subtitles.find(
+            (s) => s.index === p.subtitleIndex && (s.text || request.burn === s.index),
+          )?.index ??
+          p?.subtitles.find((s) => s.default && s.text)?.index ??
+          null);
   const textSubtitles = p?.subtitles.filter((s) => s.text && s.url) ?? [];
   // An extension stream: its own link first (no load on the server), then through Bunko.
   const candidates =
@@ -982,22 +1021,37 @@ function Screen({
           ...source.subtitles.filter((s) => !source.stream.subtitles.some((x) => x.id === s.id)),
         ]
       : extensionSubtitles;
-  // Everything from extensions starts off: streams often carry burned-in subtitles already, and
-  // tracks never double up. One click on CC (or the menu) turns them on.
-  const [streamSub, setStreamSub] = useState<string | null>(null);
+  // Never layer extension subtitles over an already subtitled version.
+  const [streamSub, setStreamSub] = useState<string | null>(() =>
+    source.kind === 'stream' &&
+    audioPreference !== 'vo' &&
+    (source.stream.version === 'vo' || source.stream.version === 'other' || !source.stream.version)
+      ? (streamSubs.find((s) => s.lang === playbackLanguage)?.id ?? null)
+      : null,
+  );
   const streamSubId = streamSub;
+  const [preferHlsSub] = useState(
+    () =>
+      source.kind === 'stream' &&
+      audioPreference === 'original' &&
+      source.stream.version !== 'sub' &&
+      source.stream.version !== 'dub' &&
+      !streamSub,
+  );
   const shownTrack = streamSubId
     ? `xsub-${streamSubId}`
     : source.kind === 'jellyfin' && subtitleIndex !== null
       ? `sub-${subtitleIndex}`
       : null;
-  const languageName = (code: string | null) => {
-    if (!code) return t('player.unknownLanguage');
-    try {
-      return new Intl.DisplayNames([language], { type: 'language' }).of(code) ?? code;
-    } catch {
-      return code;
-    }
+  const languageName = (code: string | null) =>
+    code ? sourceLanguage(code) : t('player.unknownLanguage');
+  const trackLabel = (label: string, lang?: string | null) => {
+    const code = languageOf(lang ?? label);
+    if (!code) return label;
+    const localized = sourceLanguage(code);
+    return languageOf(label) === code || label.toLowerCase() === localized.toLowerCase()
+      ? localized
+      : `${localized} · ${label}`;
   };
   const url = source.kind === 'stream' ? (candidates[attempt] ?? null) : (p?.playUrl ?? null);
   const isHls =
@@ -1091,15 +1145,28 @@ function Screen({
       }
       onFail(code === 2 ? 'network' : code === 3 ? 'decode' : 'unsupported');
     };
-    el.addEventListener('loadeddata', () => clearTimeout(startup), { once: true });
+    const loaded = () => clearTimeout(startup);
+    el.addEventListener('loadeddata', loaded, { once: true });
+    const startPlayback = () => {
+      void el.play().catch((reason: unknown) => {
+        if (cancelled || failed) return;
+        // Mobile browsers can require a fresh tap after asynchronous discovery.
+        if (reason instanceof DOMException && reason.name === 'NotAllowedError') {
+          clearTimeout(startup);
+          setBuffering(false);
+        } else if (!(reason instanceof DOMException && reason.name === 'AbortError')) {
+          onFail('unsupported');
+        }
+      });
+    };
+    const seek = () => {
+      if (start) el.currentTime = start;
+    };
     const playNative = () => {
       el.src = url;
-      const seek = () => {
-        if (start) el.currentTime = start;
-        void el.play().catch(() => undefined);
-      };
       el.addEventListener('loadedmetadata', seek, { once: true });
       el.addEventListener('error', mediaError, { once: true });
+      startPlayback();
     };
     // Safari (Mac, iPhone, iPad) plays HLS well itself, with its own quality choice and the
     // iPhone's native full screen. Recent Chrome also claims native HLS, but starts on the
@@ -1139,9 +1206,14 @@ function Screen({
         });
         const syncTracks = () =>
           setHlsTracks({
-            audio: h.audioTracks.map((a, i) => ({ id: i, name: a.name || a.lang || `#${i + 1}` })),
+            audio: h.audioTracks.map((a, i) => ({
+              id: i,
+              lang: a.lang,
+              name: a.name || a.lang || `#${i + 1}`,
+            })),
             subtitles: h.subtitleTracks.map((s, i) => ({
               id: i,
+              lang: s.lang,
               name: s.name || s.lang || `#${i + 1}`,
             })),
             audioId: h.audioTrack,
@@ -1162,10 +1234,24 @@ function Screen({
             h.nextLevel = top;
           }
           if (source.kind === 'stream') {
-            if (!hlsSubChosen.current) h.subtitleTrack = -1;
+            if (audioPreference === 'dubbed') {
+              const dub = h.audioTracks.findIndex(
+                (a) => languageOf(a.lang ?? a.name) === playbackLanguage,
+              );
+              if (dub >= 0) h.audioTrack = dub;
+            }
+            if (!hlsSubChosen.current) {
+              const sub = preferHlsSub
+                ? h.subtitleTracks.findIndex(
+                    (s) => languageOf(s.lang ?? s.name) === playbackLanguage,
+                  )
+                : -1;
+              hlsSubChosen.current = sub >= 0;
+              h.subtitleTrack = sub;
+            }
             syncTracks();
           }
-          void el.play().catch(() => undefined);
+          startPlayback();
         });
         h.on(HlsJs.Events.AUDIO_TRACK_SWITCHED, syncTracks);
         h.on(HlsJs.Events.LEVEL_SWITCHED, syncTracks);
@@ -1187,13 +1273,27 @@ function Screen({
     return () => {
       cancelled = true;
       clearTimeout(startup);
+      el.removeEventListener('loadeddata', loaded);
+      el.removeEventListener('loadedmetadata', seek);
       el.removeEventListener('error', mediaError);
       hls.current?.destroy();
       hls.current = null;
       el.removeAttribute('src');
       el.load();
     };
-  }, [url, isHls, source.kind, p?.startMs, p?.playMethod, t, positionReady, savedStart]);
+  }, [
+    url,
+    isHls,
+    source.kind,
+    p?.startMs,
+    p?.playMethod,
+    t,
+    positionReady,
+    savedStart,
+    audioPreference,
+    playbackLanguage,
+    preferHlsSub,
+  ]);
 
   // Jellyfin keeps the place (resume) and learns what was watched.
   const report = useCallback(
@@ -1328,10 +1428,14 @@ function Screen({
   const subtitleOptions: { value: string; label: string; hint: string }[] = [
     ...jellyfinSubs.map((s) => ({
       value: `jf:${s.index}`,
-      label: s.label,
+      label: trackLabel(s.label, s.language),
       hint: integrationName('jellyfin'),
     })),
-    ...hlsSubs.map((s) => ({ value: `hls:${s.id}`, label: s.name, hint: streamOrigin })),
+    ...hlsSubs.map((s) => ({
+      value: `hls:${s.id}`,
+      label: trackLabel(s.name, s.lang),
+      hint: streamOrigin,
+    })),
     ...streamSubs.map((s) => ({ value: `x:${s.id}`, label: languageName(s.lang), hint: s.source })),
   ];
   const subtitleValue = streamSubId
@@ -1359,15 +1463,22 @@ function Screen({
   };
   const captionsOn = subtitleValue !== 'off';
   const captionsLabel = subtitleOptions.find((o) => o.value === subtitleValue)?.label ?? '';
-  // On in one click: the interface language first (the server's text tracks, then the
+  // On in one click: the playback language first (the server's text tracks, then the
   // extensions'), else the first one offered.
   const toggleCaptions = () => {
     if (captionsOn) return pickSubtitle('off');
-    const first =
-      jellyfinSubs.find((s) => s.text && s.language?.startsWith(language)) ??
-      jellyfinSubs.find((s) => s.text && codes.includes((s.language ?? '').toLowerCase()));
-    const ext = streamSubs.find((s) => s.lang === language);
-    pickSubtitle(first ? `jf:${first.index}` : ext ? `x:${ext.id}` : subtitleOptions[0].value);
+    const first = preferredSub;
+    const hlsSub = hlsSubs.find((s) => languageOf(s.lang ?? s.name) === playbackLanguage);
+    const ext = streamSubs.find((s) => s.lang === playbackLanguage);
+    pickSubtitle(
+      first
+        ? `jf:${first.index}`
+        : ext
+          ? `x:${ext.id}`
+          : hlsSub
+            ? `hls:${hlsSub.id}`
+            : subtitleOptions[0].value,
+    );
   };
   const subtitleChoice = subtitleOptions.length > 0 && (
     <Choice
@@ -1663,7 +1774,7 @@ function Screen({
           type="button"
           onClick={onSources}
           title={t('player.sources')}
-          className="hidden h-11 shrink-0 items-center gap-2 rounded-full border border-white/12 bg-white/[0.08] px-4 text-[13px] backdrop-blur-xl hover:bg-white/[0.14] sm:flex"
+          className="hidden h-11 max-w-[45%] shrink-0 items-center gap-2 rounded-full border border-white/12 bg-white/[0.08] px-4 text-[13px] backdrop-blur-xl hover:bg-white/[0.14] sm:flex"
         >
           <span
             aria-hidden
@@ -1672,7 +1783,7 @@ function Screen({
               error || failure ? 'bg-[#f87171]' : 'bg-[#34d399]',
             )}
           />
-          {sourceLabel}
+          <span className="truncate">{sourceLabel}</span>
         </button>
       </div>
 
@@ -1740,7 +1851,7 @@ function Screen({
             if (video.current) video.current.currentTime = seconds;
           }}
         />
-        <div className="flex items-center gap-1 md:gap-1.5">
+        <div className="relative flex items-center gap-1 md:gap-1.5">
           <CtrlButton label={playing ? t('player.pause') : t('player.play')} onClick={toggle}>
             {playing ? (
               <path d="M7 5h3v14H7zM14 5h3v14h-3z" fill="currentColor" />
@@ -1772,7 +1883,7 @@ function Screen({
             }}
             className="hidden h-1 w-24 cursor-pointer accent-white md:block"
           />
-          <span className="ml-2 text-xs text-white/90 tabular-nums md:text-sm">
+          <span className="min-w-0 truncate text-xs text-white/90 tabular-nums sm:ml-2 md:text-sm">
             {clock(time)} <span className="text-white/50">/ {clock(duration)}</span>
           </span>
           <span className="flex-1" />
@@ -1782,7 +1893,7 @@ function Screen({
               aria-pressed={captionsOn}
               onClick={toggleCaptions}
               title={t('player.subtitles')}
-              className="flex h-10 shrink-0 items-center gap-2 rounded-full border border-white/12 bg-white/[0.08] px-2 pr-3.5 text-[13px] backdrop-blur-xl hover:bg-white/[0.14] md:h-11"
+              className="flex h-10 shrink-0 items-center gap-2 rounded-full border border-white/12 bg-white/[0.08] px-1 text-[13px] sm:px-2 sm:pr-3.5 backdrop-blur-xl hover:bg-white/[0.14] md:h-11"
             >
               <span
                 className={cx(
@@ -1800,7 +1911,7 @@ function Screen({
           <CtrlButton label={t('player.sources')} onClick={onSources}>
             <path d="M4 6h16M4 12h16M4 18h10" />
           </CtrlButton>
-          <div className="relative">
+          <div className="shrink-0 md:relative">
             <CtrlButton
               label={t('player.settings')}
               onClick={() => {
@@ -1813,7 +1924,7 @@ function Screen({
               <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
             </CtrlButton>
             {menu && (
-              <div className="anim-pop border-line absolute right-0 bottom-14 flex max-h-[min(70vh,520px)] w-[min(340px,calc(100vw-32px))] flex-col overflow-y-auto overscroll-contain rounded-[22px] border bg-[#0e141b]/95 p-2 text-sm shadow-[0_30px_80px_rgba(0,0,0,0.6)] backdrop-blur-2xl">
+              <div className="anim-pop border-line absolute right-0 bottom-14 z-10 flex max-h-[min(520px,calc(100dvh-104px-env(safe-area-inset-bottom)-env(safe-area-inset-top)))] w-full max-w-[340px] flex-col overflow-x-hidden overflow-y-auto md:w-[340px] [&>*]:shrink-0 overscroll-contain rounded-[22px] border bg-[#0e141b]/95 p-2 text-sm shadow-[0_30px_80px_rgba(0,0,0,0.6)] backdrop-blur-2xl">
                 <SettingsNav.Provider value={{ view: settingsView, open: setSettingsView }}>
                   {settingsView === null && (
                     <span className="px-3 pt-2.5 pb-1.5 text-[11px] font-semibold tracking-[0.14em] text-white/55 uppercase">
@@ -1825,7 +1936,10 @@ function Screen({
                       <Choice
                         label={t('player.audio')}
                         value={String(audioIndex ?? '')}
-                        options={p.audio.map((a) => ({ value: String(a.index), label: a.label }))}
+                        options={p.audio.map((a) => ({
+                          value: String(a.index),
+                          label: trackLabel(a.label, a.language),
+                        }))}
                         onChange={(v) => reopen({ audio: Number(v) })}
                       />
                       {subtitleChoice}
@@ -1885,7 +1999,7 @@ function Screen({
                           value={String(hlsTracks.audioId)}
                           options={hlsTracks.audio.map((a) => ({
                             value: String(a.id),
-                            label: a.name,
+                            label: trackLabel(a.name, a.lang),
                           }))}
                           onChange={(v) => {
                             if (hls.current) hls.current.audioTrack = Number(v);
@@ -1926,9 +2040,11 @@ function Screen({
               onClick={onNext}
               aria-label={t('player.next')}
               title={t('player.next')}
-              className="flex h-10 shrink-0 items-center gap-2 rounded-full border border-white/12 bg-white/[0.08] pr-1.5 pl-3.5 text-[13px] backdrop-blur-xl hover:bg-white/[0.14] md:h-11"
+              className="flex h-10 shrink-0 items-center gap-2 rounded-full border border-white/12 bg-white/[0.08] px-1.5 text-[13px] sm:pl-3.5 backdrop-blur-xl hover:bg-white/[0.14] md:h-11"
             >
-              <span className="hidden sm:inline">{nextLabel ?? t('player.next')}</span>
+              <span className="hidden max-w-[18vw] truncate sm:inline">
+                {nextLabel ?? t('player.next')}
+              </span>
               <span className="flex size-7 items-center justify-center rounded-full bg-white text-black md:size-8">
                 <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden>
                   <path d="M6 5v14l10-7Z" fill="currentColor" />

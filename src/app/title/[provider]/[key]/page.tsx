@@ -581,9 +581,7 @@ function Title({
   const titleBlock = (
     <div className="flex min-w-0 flex-col gap-2 md:gap-4">
       <Kicker media={media} overrideKind={overrideKind} />
-      <h1 className="sheet-title font-display text-[34px] leading-[0.92] font-extrabold tracking-[-0.05em] [overflow-wrap:anywhere] md:text-[56px] xl:text-[80px]">
-        {media.title}
-      </h1>
+      <WorkTitle title={media.title} />
     </div>
   );
   const actions = (
@@ -1014,6 +1012,47 @@ function Title({
         </div>
       )}
     </main>
+  );
+}
+
+function WorkTitle({ title }: { title: string }) {
+  const { t } = useI18n();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [open, setOpen] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  useEffect(() => {
+    const el = heading.current;
+    if (!el || open) return;
+    const observer = new ResizeObserver(() => setClipped(el.scrollHeight > el.clientHeight + 1));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [open, title]);
+  return (
+    <div className="min-w-0">
+      <h1
+        ref={heading}
+        title={title}
+        className={cx(
+          'sheet-title font-display leading-[1.08] font-extrabold tracking-[-0.035em] [overflow-wrap:anywhere]',
+          title.length > 55
+            ? 'text-[24px] md:text-[36px] xl:text-[52px]'
+            : 'text-[32px] md:text-[56px] xl:text-[80px]',
+          !open && 'line-clamp-3',
+        )}
+      >
+        {title}
+      </h1>
+      {(clipped || open) && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="text-mid mt-1 py-1 text-sm underline underline-offset-4"
+        >
+          {open ? t('common.less') : t('common.readMore')}
+        </button>
+      )}
+    </div>
   );
 }
 

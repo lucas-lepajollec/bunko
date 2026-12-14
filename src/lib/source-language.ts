@@ -1,3 +1,4 @@
+import { languageOf } from '@/i18n/source-language';
 /** Browser-safe language helpers; no settings, storage or server imports. */
 export function sourceLanguage(value = ''): string | null {
   return (
@@ -10,7 +11,6 @@ export function sourceLanguage(value = ''): string | null {
 }
 
 export function compareSourceLanguage(a: string, b: string, preferred: string | null) {
-  const rank = (lang: string) =>
-    preferred && lang.toLowerCase().split('-')[0] === preferred ? 0 : 1;
+  const rank = (lang: string) => (preferred && languageOf(lang) === preferred ? 0 : 1);
   return rank(a) - rank(b);
 }

@@ -127,6 +127,7 @@ function serverSettings(): Settings {
     newsFeeds: [],
     videoAudio: 'original',
     videoAnyLanguage: false,
+    videoPreferences: {},
     tradocUrl: '',
     tradocApiKey: '',
     googleBooksApiKey: '',
@@ -227,6 +228,15 @@ export function publicSettings(): PublicSettings {
   if (!canManage) safe.metronUsername = '';
   // Addon addresses may hold account keys: the browser gets ids (see /api/video/addons).
   safe.videoAddons = settings.videoAddons.map(addonId);
+  const extensionSections = visibleExtensionSections(
+    Boolean(settings.adultContent && settings.adultMode),
+  );
+  const visible = new Set(extensionSections.map((s) => `extension:${s.id}`));
+  safe.videoPreferences = Object.fromEntries(
+    Object.entries(settings.videoPreferences).filter(
+      ([key]) => !key.startsWith('extension:') || visible.has(key),
+    ),
+  );
   return {
     ...safe,
     secretsConfigured,
@@ -235,9 +245,7 @@ export function publicSettings(): PublicSettings {
       statement("SELECT value FROM worker_state WHERE key='video_server'").pluck().get() === 'emby'
         ? 'emby'
         : 'jellyfin',
-    extensionSections: visibleExtensionSections(
-      Boolean(settings.adultContent && settings.adultMode),
-    ),
+    extensionSections,
     catalogs: {
       canManage,
       configured: {
@@ -262,6 +270,22 @@ export function updateSettings(patch: SettingsPatch) {
   );
   if (shared.length) requireAdmin();
   const current = getSettings();
+  if (patch.videoPreferences) {
+    // The form only replaces preferences visible in the current mode.
+    const visible = new Set(
+      visibleExtensionSections(Boolean(current.adultContent && current.adultMode)).map(
+        (s) => `extension:${s.id}`,
+      ),
+    );
+    const editable = (key: string) => !key.startsWith('extension:') || visible.has(key);
+    patch = {
+      ...patch,
+      videoPreferences: Object.fromEntries([
+        ...Object.entries(current.videoPreferences).filter(([key]) => !editable(key)),
+        ...Object.entries(patch.videoPreferences).filter(([key]) => editable(key)),
+      ]),
+    };
+  }
   const sharedRows = Object.fromEntries(
     shared.map(([key, value]) => [
       key,

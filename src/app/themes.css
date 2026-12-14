@@ -250,7 +250,7 @@
   color: var(--color-muted);
 }
 :root[data-theme='cine'] .ui-page-title-h {
-  font-size: min(clamp(44px, 8vw, 110px), calc((100vw - 2rem) / (var(--title-word, 8) * 0.56)));
+  font-size: max(26px, min(clamp(44px, 8vw, 110px), calc((100vw - 2rem) / (var(--title-word, 8) * 0.56))));
   line-height: 0.88;
 }
 :root[data-theme='cine'] .hero-cine .backdrop-banner {

@@ -1,3 +1,11 @@
+import { languageOf } from '@/i18n/source-language';
+export { languageOf } from '@/i18n/source-language';
+import {
+  videoPreference,
+  versionOrder,
+  type VideoKind,
+  type VideoPreference,
+} from '@/domain/video-preferences';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { VideoAddon, VideoStream, VideoStreams, VideoSubtitle } from '@/types/shared';
@@ -431,7 +439,7 @@ function supports(m: Manifest, id: { prefix: string; types: string[] }, wanted: 
     );
   });
 }
-const subtitleSchema = z
+export const subtitleSchema = z
   .object({ id: z.unknown().optional(), url: z.string(), lang: z.string().optional() })
   .passthrough();
 const streamSchema = z
@@ -462,30 +470,25 @@ const streamSchema = z
  * How a stream is labelled for each interface language: subtitled original (VOSTFR), dubbed
  * (VF) or several audio tracks (MULTI). Subtitled is checked first: "VOSTFR" also says "FR".
  */
-const VERSIONS: Record<string, { sub: RegExp; multi: RegExp; dub: RegExp }> = {
+const VERSIONS: Record<string, { sub: RegExp; dub: RegExp }> = {
   fr: {
     sub: /vostfr|subfrench|\bsub[\s._-]?fr(?:ench)?\b|\bst[\s._-]?fr\b/i,
-    multi: /\bmulti\b/i,
     dub: /\bvf[fqi2]?\b|truefrench|\bfrench\b|fran[cç]ais|🇫🇷/i,
   },
   en: {
-    sub: /\beng(?:lish)?[\s._-]?sub(?:bed|s)?\b|\bsub(?:bed|s)?[\s._-]?eng(?:lish)?\b|\bsub(?:bed)?\b/i,
-    multi: /\bdual[\s._-]?audio\b|\bmulti\b/i,
-    dub: /\bdub(?:bed)?\b|\beng(?:lish)?\b|🇬🇧|🇺🇸/i,
+    sub: /\beng(?:lish)?[\s._-]?sub(?:bed|s)?\b|\bsub(?:bed|s)?[\s._-]?eng(?:lish)?\b/i,
+    dub: /\beng(?:lish)?\b|🇬🇧|🇺🇸/i,
   },
   es: {
     sub: /\bvose\b|subtitulad[oa]|\bsub[\s._-]?esp?\b/i,
-    multi: /\bdual\b|\bmulti\b/i,
     dub: /castellano|latino|espa[nñ]ol|spanish|🇪🇸|🇲🇽/i,
   },
   de: {
     sub: /\bomu\b|\bger(?:man)?[\s._-]?sub(?:bed|s)?\b|untertitel/i,
-    multi: /\bdl\b|\bdual\b|\bmulti\b/i,
     dub: /german|deutsch|\bger\b|🇩🇪/i,
   },
   it: {
     sub: /\bsub[\s._-]?ita\b|\bita[\s._-]?sub\b|sottotitol/i,
-    multi: /\bdual\b|\bmulti\b/i,
     dub: /italian|italiano|\bita\b|🇮🇹/i,
   },
 };
@@ -496,24 +499,39 @@ const ORIGINAL = /\b(?:vo|raw|jap(?:anese)?|jpn)\b|🇯🇵/i;
  * names are not verified tracks). `other` = another language's sub or dub, `vo` = original
  * audio without known subtitles, null = nothing said.
  */
-export function versionOf(text: string, language: string): VideoStream['version'] {
-  // Line by line, the first one that names a version wins: "🇯🇵 VO" then "🇫🇷 3 ST FR" is the
-  // original audio with French subtitle files available, not a subtitled release.
-  for (const line of text.split('\n')) {
-    const version = lineVersion(line, language);
-    if (version) return version;
-  }
-  return null;
+export function versionOf(text: string, language: string) {
+  return streamVersion(text, language).version;
 }
-function lineVersion(text: string, language: string): VideoStream['version'] {
-  const v = VERSIONS[language] ?? VERSIONS.en;
-  if (v.sub.test(text)) return 'sub';
-  if (v.multi.test(text)) return 'multi';
-  if (v.dub.test(text)) return 'dub';
-  for (const [code, other] of Object.entries(VERSIONS))
-    if (code !== language && (other.sub.test(text) || other.dub.test(text))) return 'other';
-  if (ORIGINAL.test(text)) return 'vo';
-  return null;
+
+export function streamVersion(
+  text: string,
+  language: string,
+  declared?: unknown,
+): Pick<VideoStream, 'version' | 'versionLanguage' | 'versionMode'> {
+  const detected = (code: string, mode: 'sub' | 'dub') => ({
+    version: code === language ? mode : ('other' as const),
+    versionLanguage: code,
+    versionMode: mode,
+  });
+  let explicit = typeof declared === 'string' ? languageOf(declared) : null;
+  for (const line of text.split('\n')) {
+    if (/\b(?:multi|dual(?:[\s._-]?audio)?|(?<!web[ ._-])dl)\b/i.test(line))
+      return { version: 'multi' };
+    const sub = line.match(/\b(en|fr|es|de|it)[\s._-]?subs?\b|\bsubs?[\s._-]?(en|fr|es|de|it)\b/i);
+    if (sub) return detected((sub[1] ?? sub[2]).toLowerCase(), 'sub');
+    for (const [code, patterns] of Object.entries(VERSIONS))
+      if (patterns.sub.test(line)) return detected(code, 'sub');
+    for (const [code, patterns] of Object.entries(VERSIONS))
+      if (patterns.dub.test(line)) return detected(code, 'dub');
+    const code =
+      line.match(/(?:^|[\s[(|·])(EN|FR|DE|IT|ES)(?=$|[\s\])|·])/) ??
+      line.match(/^\s*\[?(en|fr|de|it|es)\]?\s*$/i);
+    if (code) explicit ??= code[1].toLowerCase();
+    if (ORIGINAL.test(line)) return { version: 'vo', versionLanguage: explicit };
+  }
+  if (/\bsub(?:bed)?\b/i.test(text)) return detected(explicit ?? 'en', 'sub');
+  if (explicit || /\bdub(?:bed)?\b/i.test(text)) return detected(explicit ?? 'en', 'dub');
+  return { version: null };
 }
 export function qualityOf(text: string) {
   if (/\b(?:2160p|4k|uhd)\b/i.test(text)) return 2160;
@@ -524,55 +542,15 @@ export function qualityOf(text: string) {
 /** Codecs most browsers cannot decode (Safari and some Chromium builds aside). */
 const HEAVY_CODEC = /\b(?:hevc|[xh][\s.]?265)\b/i;
 
-const LANGUAGE_CODES: Record<string, string> = {
-  fre: 'fr',
-  fra: 'fr',
-  french: 'fr',
-  eng: 'en',
-  english: 'en',
-  spa: 'es',
-  spanish: 'es',
-  ger: 'de',
-  deu: 'de',
-  german: 'de',
-  ita: 'it',
-  italian: 'it',
-  por: 'pt',
-  pob: 'pt',
-  jpn: 'ja',
-  japanese: 'ja',
-  ara: 'ar',
-  rus: 'ru',
-  chi: 'zh',
-  zho: 'zh',
-  kor: 'ko',
-  dut: 'nl',
-  nld: 'nl',
-  pol: 'pl',
-  tur: 'tr',
-  swe: 'sv',
-  nor: 'no',
-  dan: 'da',
-  fin: 'fi',
-  gre: 'el',
-  ell: 'el',
-  heb: 'he',
-  hun: 'hu',
-  cze: 'cs',
-  ces: 'cs',
-  rum: 'ro',
-  ron: 'ro',
-  vie: 'vi',
-  tha: 'th',
-  ind: 'id',
-  ukr: 'uk',
-};
-export function languageOf(lang: string | undefined) {
-  const value = (lang ?? '').trim().toLowerCase().split(/[-_]/)[0];
-  if (!value) return null;
-  return LANGUAGE_CODES[value] ?? (/^[a-z]{2}$/.test(value) ? value : null);
+/** A relay supplies request headers that a browser cannot send on its own. */
+export function browserReady(text: string, notWebReady: boolean | undefined, relayed: boolean) {
+  return (!notWebReady || relayed) && !HEAVY_CODEC.test(text);
 }
-function subtitleOf(s: z.infer<typeof subtitleSchema>, source: string): VideoSubtitle | null {
+
+export function subtitleOf(
+  s: z.infer<typeof subtitleSchema>,
+  source: string,
+): VideoSubtitle | null {
   if (!plausiblyPublic(s.url)) return null;
   return {
     id: createHash('sha1').update(s.url).digest('hex').slice(0, 12),
@@ -638,10 +616,11 @@ export async function episodeStreams(
   signal?: AbortSignal,
   film = false,
   subtitlesOnly = false,
+  kind: VideoKind = 'anime',
 ) {
   await ensureAnimeIds();
   void signal;
-  return remembered(episodeIds(anilistId, episode, film), language, subtitlesOnly);
+  return remembered(episodeIds(anilistId, episode, film), language, subtitlesOnly, kind);
 }
 /**
  * Series and films (TMDB): addons know them by IMDb id or by TMDB id (`tmdb:1399:1:2`), with the
@@ -653,6 +632,7 @@ export async function titleStreams(
   language: string,
   signal?: AbortSignal,
   subtitlesOnly = false,
+  kind: VideoKind = target ? 'series' : 'movies',
 ) {
   const at = target ? `:${target.season}:${target.episode}` : '';
   const types = [target ? 'series' : 'movie'];
@@ -661,7 +641,7 @@ export async function titleStreams(
     ...(title.tmdb ? [{ id: `tmdb:${title.tmdb}${at}`, prefix: 'tmdb', types }] : []),
   ];
   void signal;
-  return remembered(ids, language, subtitlesOnly);
+  return remembered(ids, language, subtitlesOnly, kind);
 }
 
 /**
@@ -670,16 +650,18 @@ export async function titleStreams(
  */
 function remembered(
   ids: { id: string; prefix: string; types: string[] }[],
-  language: string,
-  subtitlesOnly = false,
+  uiLanguage: string,
+  subtitlesOnly: boolean,
+  kind: VideoKind,
 ): Promise<VideoStreams> {
   const settings = getSettings();
+  const { language, audio } = videoPreference(settings, kind, uiLanguage);
   const key = [
     tenantId(),
     subtitlesOnly ? 'subtitles' : 'all',
     ids.map((i) => i.id).join(','),
     language,
-    settings.videoAudio,
+    audio,
     settings.videoAnyLanguage,
     settings.videoAddons.map(addonId).join(','),
   ].join('|');
@@ -688,7 +670,7 @@ function remembered(
   const hit = recent.get(key);
   if (hit) return hit.value;
   // Not tied to the first caller's request: a second caller may still want the answer.
-  const value = streamsFor(ids, language, subtitlesOnly).catch((error) => {
+  const value = streamsFor(ids, language, audio, subtitlesOnly).catch((error) => {
     recent.delete(key);
     throw error;
   });
@@ -720,6 +702,7 @@ const QUALITY_RANK: Record<number, number> = {
 async function streamsFor(
   ids: { id: string; prefix: string; types: string[] }[],
   language: string,
+  audio: VideoPreference['audio'],
   subtitlesOnly = false,
 ): Promise<VideoStreams> {
   const started = performance.now();
@@ -811,7 +794,8 @@ async function streamsFor(
             ? 'torrent'
             : 'external';
         const headers = safeHeaders(s.behaviorHints?.proxyHeaders?.request);
-        const version = versionOf(text, language);
+        const detected = streamVersion(text, language, s.lang ?? s.language);
+        const { version } = detected;
         return [
           {
             id: createHash('sha1')
@@ -829,9 +813,9 @@ async function streamsFor(
             externalUrl: s.externalUrl && plausiblyPublic(s.externalUrl) ? s.externalUrl : null,
             preferred: version === 'sub' || version === 'dub' || version === 'multi',
             autoplay: false,
-            version,
+            ...detected,
             quality: qualityOf(text),
-            webReady: !s.behaviorHints?.notWebReady && !HEAVY_CODEC.test(text),
+            webReady: browserReady(text, s.behaviorHints?.notWebReady, Boolean(web && headers)),
             subtitles: (s.subtitles ?? [])
               .map((sub) => subtitleOf(sub, m.name))
               .filter((sub): sub is VideoSubtitle => sub !== null),
@@ -840,21 +824,24 @@ async function streamsFor(
       });
     }),
   );
-  const order =
-    settings.videoAudio === 'dubbed' ? { dub: 0, multi: 1, sub: 2 } : { sub: 0, multi: 1, dub: 2 };
-  // VO streams become VOSTFR with subtitles in the interface language from a subtitle extension.
+  const order = versionOrder(audio);
+  // A VO with a matching subtitle file is also a subtitled version.
   const withSubtitles = (s: VideoStream) =>
     subtitles.some((x) => x.lang === language) || s.subtitles.some((x) => x.lang === language);
   const group = (s: VideoStream) =>
-    s.version === 'sub' || s.version === 'dub' || s.version === 'multi'
-      ? order[s.version]
-      : withSubtitles(s)
-        ? 3
-        : s.version === 'vo'
-          ? 4
-          : s.version === null
-            ? 5
-            : 6;
+    audio === 'vo' && s.version === 'vo'
+      ? -1
+      : s.version === 'vo' && withSubtitles(s)
+        ? order.sub
+        : s.version === 'sub' || s.version === 'dub' || s.version === 'multi'
+          ? order[s.version]
+          : withSubtitles(s)
+            ? 3
+            : s.version === 'vo'
+              ? 4
+              : s.version === null
+                ? 5
+                : 6;
   const rank = (s: VideoStream) => [
     group(s),
     s.kind === 'direct' || s.kind === 'hls' ? 0 : 1,
@@ -875,7 +862,7 @@ async function streamsFor(
       const i = a.r.findIndex((v, k) => v !== b.r[k]);
       return i === -1 ? 0 : a.r[i] - b.r[i];
     })
-    // Started without asking: the chosen version, or a VO with subtitles in the interface
+    // Started without asking: the chosen version, or a VO with subtitles in the playback
     // language; other languages only when the user allows them.
     .map(({ s, r }) => ({
       ...s,
@@ -884,7 +871,7 @@ async function streamsFor(
   const subSeen = new Set<string>();
   const sortedSubtitles = subtitles
     .filter((s) => (subSeen.has(s.id) ? false : (subSeen.add(s.id), true)))
-    // The interface language, then English, then the rest: a short menu, not 40 languages.
+    // The playback language, then English, then the rest: a short menu, not 40 languages.
     .sort((a, b) => subtitleRank(a.lang, language) - subtitleRank(b.lang, language))
     .slice(0, 20);
   const playable = streams.filter((s) => s.kind === 'direct' || s.kind === 'hls').length;

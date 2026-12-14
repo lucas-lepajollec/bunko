@@ -18,13 +18,17 @@ import { relayPath, safeHeaders } from './video-relay';
 import { listTracked } from './db';
 import { tenantState } from './tenant-context';
 import {
+  browserReady,
   extensionCatalogAddons,
   qualityOf,
-  versionOf,
+  streamVersion,
+  subtitleSchema,
+  subtitleOf,
   type ExtensionCatalog,
   type ExtensionCatalogAddon,
 } from './video-addons';
 import { NO_SECTION, type Kind } from '@/domain/kinds';
+import { videoPreference, versionOrder, type VideoKind } from '@/domain/video-preferences';
 import { getSettings } from './settings';
 
 /**
@@ -98,6 +102,7 @@ const streamSchema = z
     description: z.string().max(2000).optional(),
     url: z.string().max(4000).optional(),
     infoHash: z.string().max(500).optional(),
+    subtitles: z.array(subtitleSchema).max(100).optional().catch(undefined),
     externalUrl: z.string().max(4000).optional(),
     behaviorHints: z
       .object({
@@ -555,6 +560,8 @@ function streamOf(
   raw: unknown,
   addon: ExtensionCatalogAddon,
   language: string,
+  anyLanguage: boolean,
+  preferVO: boolean,
 ): VideoStream | null {
   const parsed = streamSchema.safeParse(raw);
   if (!parsed.success) return null;
@@ -572,8 +579,12 @@ function streamOf(
       ? 'torrent'
       : 'external';
   const headers = safeHeaders(s.behaviorHints?.proxyHeaders?.request);
-  const version = versionOf(text, language);
-  const webReady = !s.behaviorHints?.notWebReady;
+  const detected = streamVersion(text, language, s.lang ?? s.language);
+  const { version } = detected;
+  const subtitles = (s.subtitles ?? [])
+    .map((sub) => subtitleOf(sub, addon.name))
+    .filter((sub) => sub !== null);
+  const webReady = browserReady(text, s.behaviorHints?.notWebReady, Boolean(web && headers));
   return {
     id: createHash('sha1')
       .update(`${addon.id}|${web ?? s.infoHash ?? s.externalUrl ?? text}`)
@@ -589,12 +600,14 @@ function streamOf(
     preferred: version === 'sub' || version === 'dub' || version === 'multi',
     autoplay:
       (kind === 'direct' || kind === 'hls') &&
-      webReady &&
-      (version === 'sub' || version === 'dub' || version === 'multi' || version === null),
-    version,
+      (anyLanguage ||
+        (preferVO && version === 'vo') ||
+        subtitles.some((sub) => sub.lang === language) ||
+        (version !== 'other' && version !== 'vo')),
+    ...detected,
     quality: qualityOf(text),
     webReady,
-    subtitles: [],
+    subtitles,
   };
 }
 
@@ -605,6 +618,8 @@ export async function extensionStreams(
   episode?: number,
   signal?: AbortSignal,
   season?: number,
+  kind: VideoKind = 'extension',
+  section?: string,
 ): Promise<VideoStreams> {
   const decoded = decodeExtensionMediaId(mediaId);
   if (!decoded) return { streams: [], subtitles: [], errors: [] };
@@ -626,9 +641,32 @@ export async function extensionStreams(
       .safeParse(data);
     if (!parsed.success) return { streams: [], subtitles: [], errors: [addon.name] };
     const seen = new Set<string>();
+    const settings = getSettings();
+    const sectionId = section ?? listed().get(`${addon.id}:${decoded.metaId}`)?.catalog.section?.id;
+    const pref = videoPreference(
+      settings,
+      kind,
+      language,
+      addon.catalogs.some((c) => c.section?.id === sectionId) ? sectionId : undefined,
+    );
+    const order = versionOrder(pref.audio);
+    const rank = ({ version, subtitles }: VideoStream) =>
+      version === 'vo' && pref.audio === 'vo'
+        ? -1
+        : version === 'vo' && subtitles.some((s) => s.lang === pref.language)
+          ? order.sub
+          : version === 'sub' || version === 'dub' || version === 'multi'
+            ? order[version]
+            : 3;
     const streams = parsed.data.streams
       .flatMap((raw) => {
-        const stream = streamOf(raw, addon, language);
+        const stream = streamOf(
+          raw,
+          addon,
+          pref.language,
+          settings.videoAnyLanguage,
+          pref.audio === 'vo',
+        );
         return stream ? [stream] : [];
       })
       .filter((stream) => {
@@ -636,6 +674,7 @@ export async function extensionStreams(
         seen.add(stream.id);
         return true;
       });
+    streams.sort((a, b) => rank(a) - rank(b));
     return { streams, subtitles: [], errors: [] };
   } catch {
     return { streams: [], subtitles: [], errors: [addon.name] };
