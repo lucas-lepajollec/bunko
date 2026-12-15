@@ -1415,9 +1415,13 @@ export interface ContinueUpdate {
   /** Inside the chapter or episode, 0–1, when known. */
   position: number | null;
 }
+/** Whether a work was stopped mid-way (`resume`) or finished an episode/chapter with a next one waiting (`next`). */
+export type ContinueStage = 'resume' | 'next';
 /** GET /api/continue — newest first, already filtered by the 18+ preference. */
 export interface ContinueItem extends ContinueUpdate {
   updatedAt: string;
+  /** `resume` = stopped inside a chapter/episode/book; `next` = finished one and has a suite. */
+  stage?: ContinueStage;
   /** Library entry when the work is followed (progress bar). */
   trackedId: number | null;
   progress: LibraryProgress | null;

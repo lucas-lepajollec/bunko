@@ -86,8 +86,9 @@ export default function HomePage() {
           ).filter((k) => universe.enabled.includes(k)),
         ]
       : [];
-  // Everything started in the reader or player, followed or not, for the universe on screen.
-  const resume = useContinue(8).shown;
+  // Everything started in the reader or player, followed or not, for the universe on screen:
+  // `resume` = stopped mid-way, `nextUp` = finished a chapter/episode and a suite is waiting.
+  const { resume, nextUp } = useContinue(8);
   const asides = universeAsides(universe.active, universe.enabled);
   let n = 0;
   return (
@@ -111,6 +112,22 @@ export default function HomePage() {
             />
             <ScrollRow>
               {resume.map((item) => (
+                <ContinueCard key={item.media.id} item={item} />
+              ))}
+            </ScrollRow>
+          </section>
+        )}
+        {nextUp.length > 0 && (
+          <section className="flex flex-col gap-4 md:gap-5">
+            <SectionHeading
+              num={++n}
+              title={t('home.continueNext')}
+              aside={t(asides.nextUp)}
+              href="/profile#next-up"
+              linkLabel={t(asides.allResume)}
+            />
+            <ScrollRow>
+              {nextUp.map((item) => (
                 <ContinueCard key={item.media.id} item={item} />
               ))}
             </ScrollRow>

@@ -116,15 +116,23 @@ export default function ProfilePage() {
           </span>
         </section>
       )}
-      <section id="continue" className="flex scroll-mt-28 flex-col gap-5">
-        <SectionHeading title={t('home.resume')} aside={t(asides.recent)} />
-        {resume.error && <ErrorNote error={resume.error} />}
-        {!resume.data && !resume.error && <Skeleton className="h-36 rounded-2xl" />}
-        {resume.data && !resume.shown.length && (
-          <Empty title={t(asides.empty)}>{t(asides.emptyBody)}</Empty>
-        )}
-        <ResumeGrid items={resume.shown} />
-      </section>
+      {(!resume.data || resume.error || resume.resume.length > 0 || !resume.nextUp.length) && (
+        <section id="continue" className="flex scroll-mt-28 flex-col gap-5">
+          <SectionHeading title={t('home.resume')} aside={t(asides.recent)} />
+          {resume.error && <ErrorNote error={resume.error} />}
+          {!resume.data && !resume.error && <Skeleton className="h-36 rounded-2xl" />}
+          {resume.data && !resume.shown.length && (
+            <Empty title={t(asides.empty)}>{t(asides.emptyBody)}</Empty>
+          )}
+          <ResumeGrid items={resume.resume} />
+        </section>
+      )}
+      {resume.nextUp.length > 0 && (
+        <section id="next-up" className="flex scroll-mt-28 flex-col gap-5">
+          <SectionHeading title={t('home.continueNext')} aside={t(asides.nextUp)} />
+          <ResumeGrid items={resume.nextUp} />
+        </section>
+      )}
       <Favorites list={favoritesList} entries={entries} loading={!library.data || !lists.data} />
       <Suspense>
         <Tops entries={entries} />

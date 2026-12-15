@@ -1192,8 +1192,9 @@ export function createInitialContinue(tracked: TrackedMedia[]): ContinueItem[] {
     kind: 'read' | 'watch',
     label: string,
     href: string,
-    position: number,
+    position: number | null,
     hoursAgo: number,
+    stage: 'resume' | 'next' = position === 0 || position === null ? 'next' : 'resume',
   ): ContinueItem => {
     const entry = byId.get(mediaId)!;
     const m = entry.media;
@@ -1213,20 +1214,21 @@ export function createInitialContinue(tracked: TrackedMedia[]): ContinueItem[] {
       label,
       href,
       position,
+      stage,
       updatedAt: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(),
       trackedId: entry.id,
       progress: entry.progress,
     };
   };
   return [
-    pick('anilist:900701', 'watch', 'S2 · Ep. 8', '/title/anilist/900701', 0.64, 1),
-    pick('anilist:900101', 'read', 'ch:59', '/read/1059?media=anilist%3A900101', 0.66, 2),
-    pick('anilist:900201', 'read', 'ch:137', '/read/7036?media=anilist%3A900201', 0.35, 3),
-    pick('tmdb:tv-900801', 'watch', 'S2 · Ep. 6', '/title/tmdb/tv-900801', 0.48, 4),
-    pick('anilist:900102', 'read', 'ch:113', '/read/2036?media=anilist%3A900102', 0.72, 5),
-    pick('anilist:900202', 'read', 'ch:62', '/read/8036?media=anilist%3A900202', 0.4, 9),
-    pick('anilist:900702', 'watch', 'ep:9', '/title/anilist/900702', 0.25, 12),
-    pick('local:comic-900401', 'read', 'ch:21', '/read/13021?media=local%3Acomic-900401', 0.55, 14),
+    pick('anilist:900701', 'watch', 'S2 · Ep. 8', '/title/anilist/900701', 0.64, 1, 'resume'),
+    pick('anilist:900101', 'read', 'ch:59', '/read/1059?media=anilist%3A900101', 0.66, 2, 'resume'),
+    pick('anilist:900201', 'read', 'ch:137', '/read/7036?media=anilist%3A900201', 0.35, 3, 'resume'),
+    pick('tmdb:tv-900801', 'watch', 'S2 · Ep. 6', '/title/tmdb/tv-900801', 0.48, 4, 'resume'),
+    pick('anilist:900102', 'read', 'ch:114', '/read/2036?media=anilist%3A900102', null, 5, 'next'),
+    pick('anilist:900202', 'read', 'ch:63', '/read/8036?media=anilist%3A900202', null, 9, 'next'),
+    pick('anilist:900702', 'watch', 'ep:10', '/title/anilist/900702', null, 12, 'next'),
+    pick('local:comic-900401', 'read', 'ch:21', '/read/13021?media=local%3Acomic-900401', 0.55, 14, 'resume'),
   ];
 }
 

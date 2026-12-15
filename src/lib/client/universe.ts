@@ -186,6 +186,8 @@ export function universeAsides(active: DiscoverKind, enabled: readonly Universe[
     video || onlyVideo ? `${key}.video` : mixed ? `${key}.all` : key;
   return {
     recent: family('profile.recent'),
+    /** Subtitle for works where an episode/chapter was finished and a next one is waiting. */
+    nextUp: family('home.continueNextAside'),
     /** "All my reading / watching" link to the profile's resume list. */
     allResume: family('profile.allReading'),
     empty: family('profile.empty'),

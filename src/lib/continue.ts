@@ -40,19 +40,45 @@ export function saveContinue(update: ContinueUpdate) {
 }
 /** Out of the row until something new is read or watched in it. */
 export function hideContinue(mediaId: string) {
-  statement('UPDATE continue_items SET hidden=1 WHERE media_id=?').run(mediaId);
+  statement(
+    `INSERT INTO continue_items(media_id,media_json,kind,label,href,position,updated_at,hidden)
+     VALUES(?,'{}','read','','',NULL,?,1)
+     ON CONFLICT(media_id) DO UPDATE SET hidden=1, updated_at=excluded.updated_at`,
+  ).run(mediaId, Date.now());
 }
+
+const FINISHED_THRESHOLD = 0.98;
 
 const media = (m: ContinueMedia): UnifiedMedia => ({
   ...emptyMedia(m.id, m.title, m.type),
   ...m,
   bannerUrl: m.bannerUrl ?? null,
 });
-/** Same rule as the library's history: read or watched, not finished or dropped. */
-const inProgress = (t: TrackedMedia) =>
-  t.status !== 'DROPPED' &&
-  t.status !== 'COMPLETED' &&
-  Boolean(t.readerPosition || ((t.progress?.read ?? 0) > 0 && t.lastReadAt));
+
+/** Whether a reader position stopped inside a chapter/volume rather than on its last page. */
+const isMidReaderPosition = (p: TrackedMedia['readerPosition']) =>
+  Boolean(p && (!p.pageCount || p.page + 1 < p.pageCount));
+
+/** A followed work has already finished at least one chapter/episode/volume and has more to go. */
+function hasSuite(t: TrackedMedia): boolean {
+  const read = t.progress?.read ?? 0;
+  if (read <= 0) return false;
+  if ((t.progress?.unread ?? 0) > 0) return true;
+  if (t.progress?.released != null && t.progress.released > read) return true;
+  const total =
+    t.type === 'ANIME'
+      ? t.media.episodes
+      : t.unit === 'volume'
+        ? t.media.volumes
+        : t.media.chapters;
+  return total != null && total > read;
+}
+
+function nextLabelOf(t: TrackedMedia): string {
+  const next = Math.floor(t.progress?.read ?? 0) + 1;
+  if (t.type === 'ANIME') return `ep:${next}`;
+  return t.unit === 'volume' ? `vol:${next}` : `ch:${next}`;
+}
 
 /** A work's sheet (`/title/<provider>/<key>`). */
 const sheetHref = (id: string) => {
@@ -65,9 +91,8 @@ export function continueItems(): ContinueItem[] {
   const byMedia = new Map(tracked.map((t) => [t.media.id, t]));
   const visible = mediaVisibility();
   const items = new Map<string, ContinueItem>();
-  const rows = statement(
-    'SELECT * FROM continue_items WHERE hidden=0 ORDER BY updated_at DESC',
-  ).all() as {
+  const hidden = new Map<string, number>();
+  const rows = statement('SELECT * FROM continue_items ORDER BY updated_at DESC').all() as {
     media_id: string;
     media_json: string;
     kind: 'read' | 'watch';
@@ -75,54 +100,105 @@ export function continueItems(): ContinueItem[] {
     href: string;
     position: number | null;
     updated_at: number;
+    hidden: number;
   }[];
   for (const r of rows) {
+    if (r.hidden) {
+      hidden.set(r.media_id, r.updated_at);
+      continue;
+    }
     const t = byMedia.get(r.media_id);
-    // Finished or dropped in the library: nothing left to pick up.
+    // Finished or dropped in the library: nothing left to pick up or continue.
     if (t && (t.status === 'COMPLETED' || t.status === 'DROPPED')) continue;
     const m = t?.media ?? media(JSON.parse(r.media_json) as ContinueMedia);
+    const baseMedia = summary(t ? { ...m, coverUrl: t.coverUrl ?? m.coverUrl, title: t.title } : m);
+    if (r.position !== null && r.position >= FINISHED_THRESHOLD) {
+      // Finished the chapter/episode/book: only offer it in "Continue" when a suite exists.
+      if (t && hasSuite(t)) {
+        const watch = t.type === 'ANIME';
+        items.set(r.media_id, {
+          media: baseMedia,
+          kind: watch ? 'watch' : 'read',
+          label: nextLabelOf(t),
+          href: watch ? `${sheetHref(t.media.id)}?play=next` : '',
+          position: null,
+          stage: 'next',
+          updatedAt: new Date(r.updated_at).toISOString(),
+          trackedId: t.id,
+          progress: t.progress ?? null,
+        });
+      }
+      continue;
+    }
+    const stage = r.position === 0 ? 'next' : 'resume';
     items.set(r.media_id, {
-      media: summary(t ? { ...m, coverUrl: t.coverUrl ?? m.coverUrl, title: t.title } : m),
+      media: baseMedia,
       kind: r.kind,
       label: r.label,
       href: r.href,
-      position: r.position,
+      position: stage === 'next' ? null : r.position,
+      stage,
       updatedAt: new Date(r.updated_at).toISOString(),
       trackedId: t?.id ?? null,
       progress: t?.progress ?? null,
     });
   }
-  // Followed works with progress from Kavita, Jellyfin or Suwayomi.
+  // Followed works with progress from Kavita, Jellyfin, Suwayomi, Stash or manual updates.
   for (const t of tracked) {
-    if (!inProgress(t)) continue;
+    if (t.status === 'COMPLETED' || t.status === 'DROPPED') continue;
+    const midPos = isMidReaderPosition(t.readerPosition);
+    const canContinue = hasSuite(t) && Boolean(t.lastReadAt || t.status === 'READING');
+    if (!midPos && !canContinue) continue;
     const at = Math.max(
       Date.parse(t.readerPosition?.updatedAt ?? '') || 0,
       Date.parse(t.lastReadAt ?? '') || 0,
+      t.status === 'READING' ? Date.parse(t.createdAt ?? '') || 0 : 0,
     );
+    const hiddenAt = hidden.get(t.media.id);
+    if (hiddenAt !== undefined && at <= hiddenAt) continue;
     const known = items.get(t.media.id);
-    if (known && Date.parse(known.updatedAt) >= at) continue;
+    if (known && known.stage === 'resume' && Date.parse(known.updatedAt) >= at) continue;
+    if (known && known.stage === 'next' && !midPos && Date.parse(known.updatedAt) >= at) continue;
     const watch = t.type === 'ANIME';
     const position = t.readerPosition;
-    items.set(t.media.id, {
-      media: summary({ ...t.media, title: t.title, coverUrl: t.coverUrl ?? t.media.coverUrl }),
-      kind: watch ? 'watch' : 'read',
-      label: position
-        ? position.unit === 'volume'
-          ? `vol:${position.volume ?? position.number ?? ''}`
-          : `ch:${position.number ?? ''}`
-        : watch
-          ? `ep:${(t.progress?.read ?? 0) + 1}`
-          : `ch:${t.progress?.read ?? ''}`,
-      href: position
-        ? `/read/${position.chapterId}?media=${encodeURIComponent(t.media.id)}`
-        : (known?.href ??
-          // Watched in Jellyfin or Stash: the sheet opens the next episode in the player.
-          (watch ? `${sheetHref(t.media.id)}?play=next` : '')),
-      position: position?.pageCount ? (position.page + 1) / position.pageCount : null,
-      updatedAt: new Date(at).toISOString(),
-      trackedId: t.id,
-      progress: t.progress ?? null,
+    const baseMedia = summary({
+      ...t.media,
+      title: t.title,
+      coverUrl: t.coverUrl ?? t.media.coverUrl,
     });
+    if (midPos && position) {
+      items.set(t.media.id, {
+        media: baseMedia,
+        kind: watch ? 'watch' : 'read',
+        label:
+          position.unit === 'volume'
+            ? `vol:${position.volume ?? position.number ?? ''}`
+            : `ch:${position.number ?? ''}`,
+        href: `/read/${position.chapterId}?media=${encodeURIComponent(t.media.id)}`,
+        position: position.pageCount ? (position.page + 1) / position.pageCount : null,
+        stage: 'resume',
+        updatedAt: new Date(at).toISOString(),
+        trackedId: t.id,
+        progress: t.progress ?? null,
+      });
+    } else if (canContinue) {
+      items.set(t.media.id, {
+        media: baseMedia,
+        kind: watch ? 'watch' : 'read',
+        label: nextLabelOf(t),
+        href:
+          known?.stage === 'next' && known.href
+            ? known.href
+            : watch
+              ? `${sheetHref(t.media.id)}?play=next`
+              : '',
+        position: null,
+        stage: 'next',
+        updatedAt: new Date(at).toISOString(),
+        trackedId: t.id,
+        progress: t.progress ?? null,
+      });
+    }
   }
   return [...items.values()]
     .filter((i) => visible(media(i.media)))

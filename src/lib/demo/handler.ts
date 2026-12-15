@@ -617,12 +617,20 @@ export async function demoApiResponse(
       const media = body.media as ContinueItem['media'] | undefined;
       if (media?.id) {
         const entry = trackedByMedia.get(media.id);
+        const pos = typeof body.position === 'number' ? body.position : null;
+        if (pos !== null && pos >= 0.98) {
+          state.continueItems = state.continueItems.filter((c) => c.media.id !== media.id);
+          saveDemoState(state);
+          return jsonRes({ ok: true });
+        }
+        const stage: ContinueItem['stage'] = pos === 0 ? 'next' : 'resume';
         const next: ContinueItem = {
           media,
           kind: (body.kind as 'read' | 'watch') ?? 'read',
           label: String(body.label ?? ''),
           href: String(body.href ?? ''),
-          position: typeof body.position === 'number' ? body.position : null,
+          position: stage === 'next' ? null : pos,
+          stage,
           updatedAt: new Date().toISOString(),
           trackedId: entry?.id ?? null,
           progress: entry?.progress ?? null,
