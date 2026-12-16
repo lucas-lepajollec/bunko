@@ -1,4 +1,6 @@
 'use client';
+import * as Dialog from '@radix-ui/react-dialog';
+import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { WorkMarks } from '@/components/work-marks';
 import { SourcesUniverseGate } from '@/components/universe-sources';
 import { ManagedImage } from '@/components/managed-image';
@@ -70,6 +72,15 @@ function SourcePageContent() {
     setApplied({ query: query.trim(), changes: changesFrom(filters.data ?? [], values) });
     setMode('SEARCH');
   };
+  const reset = () => {
+    setValues({});
+    setApplied({ query: applied.query, changes: [] });
+  };
+  const setValue = (k: string, v: unknown) => setValues((s) => ({ ...s, [k]: v }));
+  const [sheet, setSheet] = useState(false);
+  const hasFilters = Boolean(filters.data?.length);
+  // Filters in use: those applied to the results shown.
+  const active = mode === 'SEARCH' ? applied.changes.length : 0;
   return (
     <Page className="pb-16">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:gap-6">
@@ -116,7 +127,7 @@ function SourcePageContent() {
         )}
       </div>
       <div className="grid gap-8 md:grid-cols-[280px_minmax(0,1fr)] md:gap-12">
-        <aside aria-label={t('source.filters')} className="flex flex-col gap-5">
+        <aside aria-label={t('source.filters')} className="flex flex-col gap-3 md:gap-5">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -131,10 +142,55 @@ function SourcePageContent() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('source.searchHere')}
               aria-label={t('source.searchHere')}
+              enterKeyHint="search"
               className="text-fg min-w-0 flex-1 bg-transparent outline-none"
             />
           </form>
-          <div className="flex gap-1 md:flex-col" role="group" aria-label={t('source.mode')}>
+          {/* Phones: two modes and a Filters button on one row; the filters open in a sheet. */}
+          <div
+            className="flex items-center gap-1 md:hidden"
+            role="group"
+            aria-label={t('source.mode')}
+          >
+            {(['POPULAR', 'LATEST'] as Mode[]).map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={mode === m}
+                onClick={() => setMode(m)}
+                className={cx(
+                  'h-9 rounded-full px-3.5 text-sm',
+                  mode === m ? 'bg-fg/12 text-white' : 'text-mid',
+                )}
+              >
+                {t(`source.modeShort.${m}`)}
+              </button>
+            ))}
+            {hasFilters && (
+              <button
+                type="button"
+                aria-pressed={mode === 'SEARCH'}
+                onClick={() => setSheet(true)}
+                className={cx(
+                  'ml-auto inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-sm',
+                  mode === 'SEARCH' ? 'bg-fg/12 text-white' : 'text-mid bg-white/[0.06]',
+                )}
+              >
+                <SlidersHorizontal className="size-4" aria-hidden />
+                {t('catalog.filters')}
+                {active > 0 && (
+                  <span className="bg-fg text-bg min-w-5 rounded-full px-1.5 text-xs leading-5 font-semibold tabular-nums">
+                    {n(active)}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
+          <div
+            className="hidden gap-1 md:flex md:flex-col"
+            role="group"
+            aria-label={t('source.mode')}
+          >
             {(['POPULAR', 'LATEST', 'SEARCH'] as Mode[]).map((m) => (
               <button
                 key={m}
@@ -142,7 +198,7 @@ function SourcePageContent() {
                 aria-pressed={mode === m}
                 onClick={() => (m === 'SEARCH' ? apply() : setMode(m))}
                 className={cx(
-                  'h-10 flex-1 rounded-[10px] px-3.5 text-left text-sm md:flex-none',
+                  'h-10 rounded-[10px] px-3.5 text-left text-sm',
                   mode === m ? 'bg-fg/12 text-white' : 'text-mid',
                 )}
               >
@@ -150,42 +206,62 @@ function SourcePageContent() {
               </button>
             ))}
           </div>
-          {filters.data && filters.data.length > 0 && (
-            <details className="group flex flex-col md:open:flex" open>
+          {hasFilters && (
+            <details className="group hidden flex-col md:flex" open>
               <summary className="text-muted border-line cursor-pointer list-none border-t pt-4 font-serif text-[19px] italic">
                 {t('source.extensionFilters')}
               </summary>
               <div className="mt-4 flex flex-col gap-5">
                 <FilterList
-                  filters={filters.data}
+                  filters={filters.data ?? []}
                   path={[]}
                   values={values}
-                  setValue={(k, v) => setValues((s) => ({ ...s, [k]: v }))}
+                  setValue={setValue}
                 />
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={apply}
-                    className="bg-fg text-bg h-10 flex-1 rounded-full text-sm font-semibold"
-                  >
-                    {t('source.apply')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setValues({});
-                      setApplied({ query: applied.query, changes: [] });
-                    }}
-                    className={smallButton}
-                  >
-                    {t('source.reset')}
-                  </button>
-                </div>
+                <FilterActions onApply={apply} onReset={reset} />
               </div>
             </details>
           )}
           {filters.error && <ErrorNote error={filters.error} />}
         </aside>
+        <Dialog.Root open={sheet} onOpenChange={setSheet}>
+          <Dialog.Portal>
+            <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70" />
+            <Dialog.Content className="ui-panel bg-bg border-line fixed inset-x-0 bottom-0 z-50 flex max-h-[88dvh] flex-col rounded-t-3xl border-t outline-none">
+              <div className="flex items-center gap-3 px-5 pt-5 pb-3">
+                <Dialog.Title className="font-display flex-1 text-[24px] leading-none font-extrabold tracking-[-0.03em]">
+                  {t('catalog.filters')}
+                </Dialog.Title>
+                <Dialog.Description className="sr-only">
+                  {t('source.extensionFilters')}
+                </Dialog.Description>
+                <Dialog.Close
+                  className="text-mid -mr-2 flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-white/[0.08]"
+                  aria-label={t('common.close')}
+                >
+                  ✕
+                </Dialog.Close>
+              </div>
+              <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-5 pb-4">
+                <FilterList
+                  filters={filters.data ?? []}
+                  path={[]}
+                  values={values}
+                  setValue={setValue}
+                />
+              </div>
+              <div className="border-line border-t px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                <FilterActions
+                  onApply={() => {
+                    apply();
+                    setSheet(false);
+                  }}
+                  onReset={reset}
+                />
+              </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
         <div className="flex min-w-0 flex-col gap-6">
           <SuwayomiNotice />
           {pages.error && <ErrorNote error={pages.error} />}
@@ -222,6 +298,27 @@ function SourcePageContent() {
     </Page>
   );
 }
+
+function FilterActions({ onApply, onReset }: { onApply: () => void; onReset: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="flex gap-2">
+      <button
+        type="button"
+        onClick={onApply}
+        className="bg-fg text-bg h-10 flex-1 rounded-full text-sm font-semibold"
+      >
+        {t('source.apply')}
+      </button>
+      <button type="button" onClick={onReset} className={smallButton}>
+        {t('source.reset')}
+      </button>
+    </div>
+  );
+}
+
+/** Long groups (genres…) fold, so the other filters stay within reach. */
+const FOLD_OVER = 8;
 
 function FilterList({
   filters,
@@ -340,20 +437,43 @@ function FilterList({
               </div>
             );
           }
-          case 'group':
-            return (
-              <div key={k} className="flex flex-col gap-2.5">
-                {label}
-                <div className="flex flex-wrap gap-1.5">
-                  <FilterList
-                    filters={f.filters}
-                    path={[...path, f.position]}
-                    values={values}
-                    setValue={setValue}
-                  />
-                </div>
+          case 'group': {
+            const chips = (
+              <div className="flex flex-wrap gap-1.5">
+                <FilterList
+                  filters={f.filters}
+                  path={[...path, f.position]}
+                  values={values}
+                  setValue={setValue}
+                />
               </div>
             );
+            if (f.filters.length <= FOLD_OVER)
+              return (
+                <div key={k} className="flex flex-col gap-2.5">
+                  {label}
+                  {chips}
+                </div>
+              );
+            const picked = changesFrom(f.filters, values, [...path, f.position]).length;
+            return (
+              <details key={k} className="group/fold flex flex-col">
+                <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2">
+                  {label}
+                  {picked > 0 && (
+                    <span className="bg-fg text-bg min-w-5 rounded-full px-1.5 text-center text-xs leading-5 font-semibold tabular-nums">
+                      {picked}
+                    </span>
+                  )}
+                  <ChevronDown
+                    aria-hidden
+                    className="text-mid ml-auto size-4 transition-transform group-open/fold:rotate-180"
+                  />
+                </summary>
+                <div className="mt-2.5">{chips}</div>
+              </details>
+            );
+          }
         }
       })}
     </>

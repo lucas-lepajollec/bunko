@@ -3,6 +3,8 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 const STORE = 'bunko:scroll';
+/** Dispatched just before a link that returns to a page already seen (a sheet's Back button). */
+export const RESTORE_SCROLL_EVENT = 'bunko:restore-scroll';
 /**
  * Long enough for a list fetched again to render on a busy server (a large library answers in
  * seconds). The room is kept meanwhile, so nothing jumps; any wheel, touch or key ends it.
@@ -133,6 +135,7 @@ export function ScrollMemory() {
     nav?.addEventListener('navigate', onNavigate);
     window.addEventListener('popstate', onPopState, { capture: true });
     window.addEventListener('pagehide', persist);
+    window.addEventListener(RESTORE_SCROLL_EVENT, onPop);
     for (const type of ['wheel', 'touchstart', 'keydown'] as const)
       window.addEventListener(type, takeOver, { passive: true });
     const navigation = performance.getEntriesByType('navigation')[0] as
@@ -148,6 +151,7 @@ export function ScrollMemory() {
       nav?.removeEventListener('navigate', onNavigate);
       window.removeEventListener('popstate', onPopState, { capture: true });
       window.removeEventListener('pagehide', persist);
+      window.removeEventListener(RESTORE_SCROLL_EVENT, onPop);
       for (const type of ['wheel', 'touchstart', 'keydown'] as const)
         window.removeEventListener(type, takeOver);
     };

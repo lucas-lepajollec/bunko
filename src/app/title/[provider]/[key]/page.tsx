@@ -3,7 +3,6 @@ import { MediaDownload } from '@/components/media-download';
 import { MediaLink } from '@/components/media-link';
 import { LoadNotice } from '@/components/load-notice';
 import { Select } from '@/components/select';
-import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -25,6 +24,8 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { useIntegrationName } from '@/components/integration-logo';
 import { rankSourceCandidates } from '@/lib/client/source-ranking';
 import { Backdrop } from '@/components/backdrop';
+import { SheetBackButton } from '@/components/sheet-back';
+import { skipNextMove } from '@/lib/client/sheet-origin';
 import { ChapterTable, missingForUnit, preferredVariant } from '@/components/chapters';
 import { PosterCard, ScrollRow } from '@/components/media';
 import { InfoBubble, Notice, toast } from '@/components/notify';
@@ -80,7 +81,9 @@ export default function TitlePage() {
   const focus = detail.data?.workOf?.season ?? detail.data?.video?.focus ?? 1;
   useEffect(() => {
     // A later season opens its whole work, on that season.
-    if (otherSeason) router.replace(`/title/anilist/${otherSeason}?season=${focus}`);
+    if (!otherSeason) return;
+    skipNextMove(window.location.pathname);
+    router.replace(`/title/anilist/${otherSeason}?season=${focus}`);
   }, [otherSeason, router, focus]);
   if (detail.error && !detail.data)
     return (
@@ -896,7 +899,7 @@ function Title({
         className="h-[440px] md:h-[720px]"
       />
       <div className="relative mx-auto grid max-w-[1760px] gap-6 px-4 pt-[110px] pb-16 md:grid-cols-[280px_minmax(0,1fr)] md:gap-12 md:px-10 md:pt-[150px] lg:grid-cols-[300px_minmax(0,1fr)] xl:gap-16">
-        <BackButton />
+        <SheetBackButton />
         {/* Left: cover, then everything about the work. */}
         <aside className="hidden flex-col gap-7 self-start md:flex">
           {coverArt}
@@ -1310,23 +1313,6 @@ function KavitaRefresh({ trackedId }: { trackedId: number }) {
     >
       {busy && <Spinner className="size-3" />}
       {t('kavita.refresh')}
-    </button>
-  );
-}
-
-/** Back to wherever the sheet was opened from; home when it was opened directly (link, PWA). */
-function BackButton() {
-  const { t } = useI18n();
-  const router = useRouter();
-  return (
-    <button
-      type="button"
-      onClick={() => (window.history.length > 1 ? router.back() : router.push('/'))}
-      // Sits under the header, over the artwork, without moving the sheet.
-      className="absolute top-[72px] left-4 inline-flex h-8 items-center gap-1.5 rounded-full bg-black/35 px-3 text-sm text-white/85 backdrop-blur-md transition-colors hover:bg-black/55 hover:text-white md:left-10 desktop-nav:top-[108px]"
-    >
-      <ArrowLeft className="size-4" aria-hidden />
-      {t('common.back')}
     </button>
   );
 }

@@ -7,8 +7,12 @@
 - Playback settings now let each user choose original audio, subtitles or dubbing and a
   preferred language per video type and extension section. Source language labels follow
   the interface language.
-- Work sheets: a Back button at the top returns to the previous page, or to home when the sheet
-  was opened directly (shared link, installed app).
+- Work sheets: a Back button at the top returns to the page the sheet was opened from, even
+  after reading chapters in between, at its scroll position; home when the sheet was opened
+  directly (shared link, installed app).
+- Source browsing on phones: search, Popular/Latest and a Filters button with the number of
+  filters in use fit on two rows; the extension's filters open in a sheet. Long filter groups
+  (genres…) fold on every screen and show how many are picked.
 
 ### Fixed
 
@@ -17,6 +21,7 @@
 
 ### Security
 
+- The image picks up Debian's fixed `login`/`passwd` (shadow-utils, CVE-2026-150246).
 - Book pages: script removal now repeats until nothing changes and catches closing tags with
   attributes, so a crafted EPUB cannot rebuild a `<script>` from the leftovers. The book CSP
   already blocked scripts; this is defence in depth.
