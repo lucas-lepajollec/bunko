@@ -27,6 +27,7 @@ import { DESKTOP_NAV_QUERY, OPEN_SEARCH_EVENT, QuickSearch } from './quick-searc
 import { ActivityBell, ActivityCenter, ActivityPanel } from './activity';
 import { Toaster } from './notify';
 import { ScrollMemory } from './scroll-memory';
+import { SheetTrail } from './sheet-back';
 import { Select } from './select';
 import {
   ChevronDown,
@@ -107,6 +108,7 @@ function AuthGate({ children }: { children: ReactNode }) {
       <Shortcuts />
       <Suspense>
         <ScrollMemory />
+        <SheetTrail />
       </Suspense>
       <div className="pt-[var(--app-safe-top)] pb-[calc(var(--app-tabbar-edge)+1.5rem)] desktop-nav:pb-0">
         {children}
