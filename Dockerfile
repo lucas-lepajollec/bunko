@@ -12,7 +12,7 @@ WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=2512 HOSTNAME=0.0.0.0 BUNKO_DATA_DIR=/data BUNKO_LIBRARY_DIR=/library
 # Bump the refresh marker when Debian publishes fixed packages for a Trivy finding:
 # the Docker layer cache would otherwise keep the old apt state.
-RUN echo "apt refresh 2026-12-10" \
+RUN echo "apt refresh 2026-12-16" \
   && apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
   && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=build --chown=node:node /app/.next/standalone ./

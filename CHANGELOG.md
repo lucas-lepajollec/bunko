@@ -21,6 +21,7 @@
 
 ### Security
 
+- The image picks up Debian's fixed `login`/`passwd` (shadow-utils, CVE-2026-150246).
 - Book pages: script removal now repeats until nothing changes and catches closing tags with
   attributes, so a crafted EPUB cannot rebuild a `<script>` from the leftovers. The book CSP
   already blocked scripts; this is defence in depth.
