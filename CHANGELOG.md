@@ -16,6 +16,8 @@
 
 ### Fixed
 
+- Video streams: proxied HLS segments (`/proxy/hls/segment.*`) are relayed as media bytes
+  instead of being read as playlists, so HLS streams from Bunko Stream play again.
 - Improve automatic playback when extension streams arrive late, keep long titles within
   their available space and fit reader settings on small screens.
 
