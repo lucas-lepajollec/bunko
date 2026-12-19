@@ -78,10 +78,13 @@ export function safeHeaders(input: unknown): Record<string, string> | undefined 
   return Object.keys(out).length ? out : undefined;
 }
 
+// MediaFlow puts playlists and segments under /proxy/hls/ (manifest vs segment.ts/.m4s/.mp4):
+// only the manifest routes are playlists, the segments are media bytes.
+const PROXY_PLAYLIST = /(?:^|\/)proxy\/(?:(?:manifest|fixaudio)(?:\/|$)|hls(?:\/manifest(?:\.m3u8)?)?\/?$)/i;
 const isPlaylist = (url: string, type: string | null) => {
   if (/mpegurl/i.test(type ?? '')) return true;
   const pathname = new URL(url).pathname;
-  return /\.m3u8?(?:[?#]|$)/i.test(pathname) || /\/proxy\/(?:manifest|hls|fixaudio)(?:\/|$)/i.test(pathname);
+  return /\.m3u8?(?:[?#]|$)/i.test(pathname) || PROXY_PLAYLIST.test(pathname);
 };
 
 /**

@@ -133,6 +133,20 @@ const server: Server = createServer((req, res) => {
       return res.end(range ? '2345' : '0123456789');
     }
   }
+  // MediaFlow-style proxy: playlist and segments share /proxy/hls/.
+  if (url.pathname === '/proxy/hls/manifest') {
+    res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' });
+    return res.end('#EXTM3U\n#EXTINF:6,\nsegment.ts\n');
+  }
+  if (url.pathname === '/proxy/hls/segment.ts') {
+    const range = req.headers.range;
+    res.writeHead(range ? 206 : 200, {
+      'Content-Type': 'video/mp2t',
+      'Accept-Ranges': 'bytes',
+      ...(range ? { 'Content-Range': 'bytes 0-2/9', 'Content-Length': '3' } : {}),
+    });
+    return res.end(range ? 'abc' : 'SEGMENTS!');
+  }
   if (url.pathname === '/subs/fr.srt') {
     res.writeHead(200, { 'Content-Type': 'application/x-subrip' });
     // Latin-1, as many subtitle sites still serve.
@@ -425,6 +439,22 @@ it('relays a stream with the headers its addon asked for, playlists included', a
     Referer: 'a',
     'User-Agent': 'c',
   });
+});
+
+it('relays a proxied HLS manifest and its segments under /proxy/hls/', async () => {
+  const get = (path: string, init?: RequestInit) =>
+    relay.relay(path.split('/').pop()!, new Request(`http://bunko${path}`, init));
+  const manifest = await get(relay.relayPath({ url: `${base}/proxy/hls/manifest?d=x` }));
+  expect(manifest.status).toBe(200);
+  const text = await manifest.text();
+  expect(text).toContain('#EXTM3U');
+  const segmentLink = text.split('\n').find((l) => l.startsWith('/api/'))!;
+  expect(relay.unseal(segmentLink.split('/').pop()!).url).toBe(`${base}/proxy/hls/segment.ts`);
+  // A segment is media, not a playlist: bytes and ranges pass through.
+  const segment = await get(segmentLink, { headers: { Range: 'bytes=0-2' } });
+  expect(segment.status).toBe(206);
+  expect(segment.headers.get('content-type')).toBe('video/mp2t');
+  expect(await segment.text()).toBe('abc');
 });
 
 it('turns SRT and ASS subtitles into WebVTT', async () => {
