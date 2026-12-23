@@ -1,6 +1,6 @@
 'use client';
 import { getUiLanguage, subscribeLanguage } from '@/i18n/language';
-import { messages } from '@/i18n/messages';
+import { critical } from '@/i18n/dictionary';
 import { useEffect, useSyncExternalStore } from 'react';
 import { clearPersistentCache } from '@/lib/client/cache';
 import { reloadOnceForStaleBuild } from './error';
@@ -8,7 +8,7 @@ import { reloadOnceForStaleBuild } from './error';
 /** Errors in the root layout itself: plain markup (no providers are available here). */
 export default function GlobalError({ error }: { error: Error }) {
   const language = useSyncExternalStore(subscribeLanguage, getUiLanguage, () => 'en' as const);
-  const t = (key: string) => messages[language][key];
+  const t = (key: string) => critical[language][key];
   useEffect(() => {
     clearPersistentCache();
     console.error(error);

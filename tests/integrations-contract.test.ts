@@ -4,7 +4,7 @@ import path from 'node:path';
 import { INTEGRATIONS, integrationPages } from '@/domain/integrations';
 import { INTEGRATION_MODULES } from '@/lib/integrations';
 import { PROVIDERS } from '@/domain/providers';
-import { messages } from '@/i18n/messages';
+import { messages } from '@/i18n/all';
 
 /**
  * Plugging a service in means declaring it once; this test fails when one of the places every

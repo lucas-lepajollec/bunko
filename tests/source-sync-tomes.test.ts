@@ -26,6 +26,7 @@ const { extensionAction } = await import('@/lib/suwayomi');
 const { GET } = await import('@/app/api/media/sources/route');
 const { ChapterTable, missingForUnit } = await import('@/components/chapters');
 const { moveReading, requestLibraryMatching } = await import('@/lib/library-matching');
+const { messages } = await import('@/i18n/all');
 const { I18nProvider } = await import('@/i18n/I18nProvider');
 const work = () => ({ ...emptyMedia('anilist:301', 'Source Work', 'MANGA'), anilistId: 301 });
 const sourceList = [
@@ -312,7 +313,7 @@ it('renders a work followed in volumes as whole volumes, with recent loose chapt
     renderToStaticMarkup(
       createElement(
         I18nProvider,
-        null,
+        { initial: messages.en },
         createElement(ChapterTable, {
           chapters,
           priority: [],

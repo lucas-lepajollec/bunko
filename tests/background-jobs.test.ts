@@ -14,7 +14,7 @@ const { recorded } = await import('@/lib/job-runs');
 const { updateSettings } = await import('@/lib/settings');
 const { workerValue } = await import('@/lib/updates');
 const { statement } = await import('@/lib/db');
-const { messages } = await import('@/i18n/messages');
+const { messages } = await import('@/i18n/all');
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 it('lists only the jobs that apply, with their last run', async () => {

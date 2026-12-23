@@ -2,6 +2,7 @@ import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OwnedInventory } from '@/components/owned-inventory';
+import { messages } from '@/i18n/all';
 import { I18nProvider } from '@/i18n/I18nProvider';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -160,7 +161,7 @@ it('renders actual chapters and volumes independently of the selected progress u
     renderToStaticMarkup(
       createElement(
         I18nProvider,
-        null,
+        { initial: messages.en },
         createElement(OwnedInventory, { entry: getTracked(t.id)! }),
       ),
     );
@@ -250,7 +251,7 @@ it('shows 42 complete tomes while source chapters covered by them remain in Kavi
   expect(entry.progress.owned).toBe(0);
   expect(entry.ownedChapterCount).toBe(0);
   const render = (child: React.ReactNode) =>
-    renderToStaticMarkup(createElement(I18nProvider, null, child));
+    renderToStaticMarkup(createElement(I18nProvider, { initial: messages.en }, child));
   expect(render(createElement(OwnedInventory, { entry }))).toContain('42 volumes in Kavita');
   expect(render(createElement(OwnedInventory, { entry, compact: true }))).toContain(
     'owned 42 vol.',

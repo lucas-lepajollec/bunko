@@ -17,6 +17,11 @@
   filters in use fit on two rows; the extension's filters open in a sheet. Long filter groups
   (genres…) fold on every screen and show how many are picked.
 
+### Changed
+
+- The browser only downloads the interface language in use instead of all five: about 130 KB less
+  (compressed) to load and read on the first visit and after each update.
+
 ### Fixed
 
 - Kavita covers are no longer replaced unless asked for: **Settings → Kavita → Replace Kavita’s
