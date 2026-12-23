@@ -104,7 +104,7 @@ beforeEach(() => {
     if (url.includes('/api/Upload/series')) {
       uploads++;
       const body = JSON.parse(String(init?.body));
-      imageBytes = Buffer.from(body.url.split(',')[1], 'base64').toString();
+      imageBytes = Buffer.from(body.url, 'base64').toString();
       return json({});
     }
     if (url.includes('/api/Series/volumes')) {

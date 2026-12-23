@@ -6,7 +6,7 @@ import type { UnifiedMedia } from '@/types/shared';
 import type { IndexedSeries } from './kavita-index';
 import { mapKavitaPath, safeLibraryDirectory, writableFolder } from './library-paths';
 import { boundedBuffer } from './chapter-pages';
-import { db, listTracked, getTracked } from './db';
+import { db, statement, listTracked, getTracked } from './db';
 import { coverContext } from './cover-state';
 import { endpoint } from './http';
 import { getSettings } from './settings';
@@ -18,12 +18,18 @@ import { sharedConcurrencyGate } from './concurrency';
 import { AppError } from './errors';
 import { invalidateKavitaImage, type CachedImage } from './image-cache';
 const limit = 15 * 1024 * 1024;
+/**
+ * Only the works that turned the sync off are looked at (usually none): reading the whole library
+ * here rebuilt it several times per cover, after every write of a sweep.
+ */
 function coverSyncAllowed(seriesId: number) {
-  return !listTracked().some(
-    (t) =>
-      (t.kavitaSeriesId === seriesId || t.media.kavitaSeriesId === seriesId) &&
-      t.kavitaCoverSync === false,
-  );
+  const off = statement('SELECT id FROM tracked_media WHERE kavita_cover_sync=0').all() as {
+    id: number;
+  }[];
+  return !off.some(({ id }) => {
+    const t = getTracked(id);
+    return t?.kavitaSeriesId === seriesId || t?.media.kavitaSeriesId === seriesId;
+  });
 }
 export function allowedCoverUrl(value: string) {
   try {
@@ -64,6 +70,7 @@ export async function downloadCover(url: string, parentSignal?: AbortSignal) {
   }
   return { bytes: await boundedBuffer(response, limit), mime };
 }
+/** `Upload/series` takes bare base64 in `url`: Kavita rejects a `data:` URL (HTTP 500 since 0.9). */
 async function post(suffix: string, payload: unknown, parentSignal?: AbortSignal) {
   if ((await kavitaAdmin(parentSignal)) === false)
     throw new AppError('KAVITA_NOT_ADMIN', 'Kavita requires an administrator key', 502);
@@ -201,7 +208,7 @@ async function bootstrapKavitaCover(series: IndexedSeries, media: UnifiedMedia) 
   if (uploaded?.value !== digest(cover.bytes)) {
     await post('/api/Upload/series', {
       id: series.seriesId,
-      url: `data:${cover.mime};base64,${cover.bytes.toString('base64')}`,
+      url: cover.bytes.toString('base64'),
       lockCover: true,
     });
     invalidateKavitaImage(series.seriesId);
@@ -315,7 +322,7 @@ export async function syncSeriesCover(
         '/api/Upload/series',
         {
           id: series.seriesId,
-          url: `data:${cover.mime};base64,${cover.bytes.toString('base64')}`,
+          url: cover.bytes.toString('base64'),
           lockCover: true,
         },
         signal,

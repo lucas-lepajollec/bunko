@@ -378,7 +378,8 @@ describe('catalog cover sidecars and Kavita upload', () => {
     expect(upload?.body).toMatchObject({
       id: 77,
       lockCover: true,
-      url: 'data:image/jpeg;base64,' + Buffer.from('fixture-cover').toString('base64'),
+      // Bare base64: Kavita decodes the field as is and rejects a data: URL.
+      url: Buffer.from('fixture-cover').toString('base64'),
     });
     expect(
       calls.some(
