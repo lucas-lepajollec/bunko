@@ -23,6 +23,15 @@ export function metadataStatus(key: string) {
   const hit = storedMetadata<unknown>(key);
   return { pending, partial: !pending && Boolean(hit && hit.attempted > hit.at) };
 }
+/**
+ * State of an entry without reading its value: never loaded (`at` null), only a failed first
+ * attempt (`at` 0), or loaded at `at`.
+ */
+export function metadataEntry(key: string): { at: number | null; loading: boolean } {
+  const row = statement('SELECT updated_at FROM metadata_cache WHERE key=?').get(key) as
+    { updated_at: number } | undefined;
+  return { at: row?.updated_at ?? null, loading: loads.has(`${dataDir()}:${key}`) };
+}
 export function discoveryStatus(key: string, provider: string) {
   const state = metadataStatus(key);
   return {

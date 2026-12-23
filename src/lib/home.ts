@@ -1,7 +1,7 @@
 import { KIND_IDS, KINDS, inKindScope, isVideoKind, type KindScope } from '@/domain/kinds';
 import { normalizeHome } from './home-shape';
 import { heroArtwork } from './hero-artwork';
-import type { ChapterRelease, DiscoverKind, HomeFeed } from '@/types/shared';
+import type { ChapterRelease, DiscoverKind, HomeFeed, LoadState } from '@/types/shared';
 import { releaseStore, refreshReleases, mediaKind, releaseLoadingState } from './releases';
 import { discover, discoverAniList, withTracking } from './catalog';
 import {
@@ -56,22 +56,19 @@ export function composeHome(
     latest,
   };
 }
-/** Episodes aired in the last week, newest first, as release cards (followed shows first). */
-async function recentEpisodes(): Promise<ChapterRelease[]> {
-  // A 15-minute window end keeps the airing cache key stable between home refreshes.
-  const to = new Date(Math.ceil(Date.now() / 900_000) * 900_000);
-  return episodeReleases(new Date(to.getTime() - 7 * 86400_000), to);
-}
-/** Episodes aired between two dates as release cards, newest first (works, with seasons). */
-export async function episodeReleases(from: Date, to: Date): Promise<ChapterRelease[]> {
-  const { animeAiring } = await import('./catalog');
+/**
+ * Episodes aired between two dates as release cards, newest first (works, with seasons). Answers
+ * with what is known; `pending` / `partial` say when more is coming or could not be read.
+ */
+export async function episodeReleases(
+  from: Date,
+  to: Date,
+): Promise<{ items: ChapterRelease[] } & LoadState> {
+  const { airingSnapshot } = await import('./catalog');
   const { followedSeasons } = await import('./anime-works');
   const followed = new Map([...followedSeasons()].map(([id, f]) => [id, f.trackedId]));
-  const airing = await Promise.race([
-    animeAiring(from, to, [...followed.keys()], false).catch(() => []),
-    new Promise<[]>((resolve) => setTimeout(() => resolve([]), 2500)),
-  ]);
-  return airing
+  const { airing, ...state } = await airingSnapshot(from, to, [...followed.keys()]);
+  const items = airing
     .map((a) => ({
       id: `${a.media.id}:${a.season ?? 1}:${a.episode}`,
       media: a.media,
@@ -87,6 +84,7 @@ export async function episodeReleases(from: Date, to: Date): Promise<ChapterRele
       trackedId: a.media.anilistId ? (followed.get(a.media.anilistId) ?? null) : null,
     }))
     .sort((a, b) => b.releasedAt.localeCompare(a.releasedAt));
+  return { items, ...state };
 }
 /**
  * Home for one universe (`kind`) loads only that kind: its trending titles, its latest releases
@@ -208,8 +206,13 @@ export async function homeFeed(
   // Aired episodes: the anime universe, or the mixed home once anime are followed.
   const followsAnime =
     !kind && (await import('./db')).listTracked().some((t) => t.type === 'ANIME');
-  const episodes =
-    (kind && KINDS[kind].releases === 'anilist') || followsAnime ? await recentEpisodes() : [];
+  const episodes: Awaited<ReturnType<typeof episodeReleases>> =
+    (kind && KINDS[kind].releases === 'anilist') || followsAnime
+      ? await episodeReleases(new Date(Date.now() - 7 * 86400_000), new Date()).catch(() => ({
+          items: [],
+          partial: true,
+        }))
+      : { items: [] };
   // Series and films: the week's TMDB episodes and releases (cached sheets, bounded wait); the
   // mixed home has them too when series or films are enabled.
   const enabled = getSettings().universes;
@@ -280,13 +283,21 @@ export async function homeFeed(
     enabled,
     hiddenSections: getSettings().hiddenSections,
   };
-  const pool = [...reading, ...episodes, ...animeFilmWeek, ...tmdbWeek, ...extensionWeek].filter(
-    (r) => inKindScope(r.media, scope),
-  );
+  const pool = [
+    ...reading,
+    ...episodes.items,
+    ...animeFilmWeek,
+    ...tmdbWeek,
+    ...extensionWeek,
+  ].filter((r) => inKindScope(r.media, scope));
   const home = fillHero(normalizeHome(composeHome(heroArtwork(pool), topWithExtension, kind)));
   return {
     ...home,
-    pending: releases.pending || ranking.pending,
-    partial: releases.partial || ranking.partial || rankingFailures().has(key),
+    pending: releases.pending || ranking.pending || Boolean(episodes.pending),
+    partial:
+      Boolean(episodes.partial) ||
+      releases.partial ||
+      ranking.partial ||
+      rankingFailures().has(key),
   };
 }

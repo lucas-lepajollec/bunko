@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import type { DiscoverPage } from '@/types/shared';
-import { mergeStableKeys } from '@/lib/client/stable-order';
+import { mergeStable, workAliases } from '@/lib/client/stable-order';
 import { clearWarmCovers, isCoverWarm, markCoverWarm } from '@/components/managed-image';
 import { safeWebStream } from '@/lib/safe-stream';
 
@@ -30,38 +30,65 @@ afterAll(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-describe('append-only stable order (Option B)', () => {
+describe('append-only stable order', () => {
+  const ids = (list: { id: string }[]) => list.map((x) => x.id);
+  const keyOf = (x: { id: string }) => x.id;
+
   it('keeps displayed items in their exact slots and appends late interleaved items underneath', () => {
-    const batch1 = [
-      { id: 'm1', score: 80 },
-      { id: 'a1', score: 82 },
-      { id: 'm2', score: 78 },
-      { id: 'a2', score: 79 },
-    ];
-    const first = mergeStableKeys([], batch1, (x) => x.id);
-    expect(first.keys).toEqual(['m1', 'a1', 'm2', 'a2']);
-    expect(first.changed).toBe(true);
+    const at = (id: string, score = 80) => ({ id, score });
+    const first = mergeStable([], [at('m1'), at('a1'), at('m2'), at('a2')], keyOf);
+    expect(ids(first)).toEqual(['m1', 'a1', 'm2', 'a2']);
+    // The server mixes series and films in from the top, and refreshes m1.
+    const answer = ['m1', 'a1', 's1', 'f1', 'm2', 'a2', 's2', 'f2'].map((id) =>
+      at(id, id === 'm1' ? 91 : 80),
+    );
+    const second = mergeStable(first, answer, keyOf);
+    expect(ids(second)).toEqual(['m1', 'a1', 'm2', 'a2', 's1', 'f1', 's2', 'f2']);
+    expect(second[0].score).toBe(91);
+    // Same answer again: same objects at the same places, so nothing renders again.
+    const third = mergeStable(second, answer, keyOf);
+    expect(third.every((item, i) => item === second[i])).toBe(true);
+  });
 
-    // Server re-interleaves series (s1, s2) and movies (f1, f2) from index 0, plus refreshes m1.
-    const batch2 = [
-      { id: 'm1', score: 91 },
-      { id: 'a1', score: 82 },
-      { id: 's1', score: 88 },
-      { id: 'f1', score: 86 },
-      { id: 'm2', score: 78 },
-      { id: 'a2', score: 79 },
-      { id: 's2', score: 84 },
-      { id: 'f2', score: 81 },
+  it('a season replaced by its work, or a work found in another catalog, keeps its slot', () => {
+    const work = (id: string, title: string, over = {}) => ({
+      ...emptyMedia(id, title, 'ANIME'),
+      ...over,
+    });
+    const shown = [
+      work('anilist:3', 'Show Season 3'),
+      work('mangadex:x', 'Éden'),
+      work('a:9', 'Z'),
     ];
-    const second = mergeStableKeys(first.keys, batch2, (x) => x.id);
-    // Original 4 items stay at indices 0..3 with fresh data; late items append uniformly after.
-    expect(second.ordered.map((x) => x.id)).toEqual(['m1', 'a1', 'm2', 'a2', 's1', 'f1', 's2', 'f2']);
-    expect(second.ordered[0].score).toBe(91);
-    expect(second.changed).toBe(true);
+    const seasons: Record<string, string[]> = { 'anilist:1': ['anilist:3'] };
+    const next = mergeStable(
+      shown,
+      [work('tmdb:5', 'New'), work('anilist:1', 'Show'), work('anilist:7', 'Eden'), shown[2]],
+      keyOf,
+      { aliasesOf: (m) => [...workAliases(m), ...(seasons[m.id] ?? [])], retain: true },
+    );
+    expect(ids(next)).toEqual(['anilist:1', 'anilist:7', 'a:9', 'tmdb:5']);
+  });
 
-    // Repeating with the same keys does not flag a state change.
-    const third = mergeStableKeys(second.keys, batch2, (x) => x.id);
-    expect(third.changed).toBe(false);
+  it('an item missing from a later answer leaves no hole when the list retains its slots', () => {
+    const shown = ['a', 'b', 'c'].map((id) => ({ id }));
+    const answer = ['new', 'a', 'b'].map((id) => ({ id }));
+    expect(ids(mergeStable(shown, answer, keyOf, { retain: true }))).toEqual([
+      'a',
+      'b',
+      'c',
+      'new',
+    ]);
+    expect(ids(mergeStable(shown, answer, keyOf))).toEqual(['a', 'b', 'new']);
+  });
+
+  it('never shows one item in two slots', () => {
+    const shown = [{ id: 'old' }, { id: 'work' }];
+    const next = mergeStable(shown, [{ id: 'work' }], keyOf, {
+      aliasesOf: (x) => (x.id === 'work' ? ['old'] : []),
+      retain: true,
+    });
+    expect(ids(next)).toEqual(['old', 'work']);
   });
 });
 

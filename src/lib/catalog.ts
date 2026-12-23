@@ -2,7 +2,15 @@ import { isServerWorkId, parseWorkId, type ProviderId } from '@/domain/providers
 import { keepInfo } from './work-info';
 import { airedSince, loadedAnime, naturalEpisode, rollAiring, seasonRef } from './anime-franchise';
 import { firstSeason } from './anime-ids';
-import { KINDS, KIND_IDS, availableKinds, byKindOrder, mixByKind, type Kind } from '@/domain/kinds';
+import {
+  KINDS,
+  KIND_IDS,
+  availableKinds,
+  byKindOrder,
+  filterShape,
+  mixByKind,
+  type Kind,
+} from '@/domain/kinds';
 import {
   clearExtensionCatalogCache,
   extensionCatalogFilters,
@@ -43,9 +51,11 @@ import type {
   VideoDetail,
   DiscoverPage,
   DiscoverQuery,
+  LoadState,
   MediaDetail,
   UnifiedMedia,
 } from '@/types/shared';
+import { eachConcurrent } from './concurrency';
 import { requestJson } from './http';
 import { createHash } from 'node:crypto';
 import { getSettings } from './settings';
@@ -57,6 +67,7 @@ import {
   cached,
   storedMetadata,
   saveMetadata,
+  metadataEntry,
   metadataStatus,
   discoveryStatus,
 } from './metadata-cache';
@@ -448,7 +459,6 @@ export async function discoverAniList(
     ...(extension?.pending ? { pending: true } : {}),
   };
 }
-const BOOK_KINDS = new Set(['novel', 'book']);
 const FALLBACK_GENRES = [
   'Action',
   'Adventure',
@@ -506,8 +516,9 @@ export async function catalogFilters(
   const scope = adultScope();
   const adult = scope !== 'off';
   // Extension sections: the genres and tags their own catalogs offer.
-  if (kind !== 'all' && KINDS[kind].catalog === 'extension')
-    return extensionCatalogFilters(sectionTarget(section), signal);
+  const shape = filterShape(kind);
+  if (!shape) return extensionCatalogFilters(sectionTarget(section), signal);
+  const { status, year, season, score } = shape;
   // Series and films: TMDB's own genres and keywords, its statuses and years.
   if (kind !== 'all' && KINDS[kind].catalog === 'tmdb') {
     const tv = KINDS[kind].search === 'TV';
@@ -517,18 +528,17 @@ export async function catalogFilters(
       adultGenres: [],
       tags: [],
       keywordSearch: true,
-      status: tv,
-      year: true,
-      season: false,
-      score: true,
+      status,
+      year,
+      season,
+      score,
       adult: false,
     };
   }
-  const anilistLane = !['comic', 'webnovel', 'novel', 'book'].includes(kind);
   let tagCollection: {
     MediaTagCollection: { name: string; category: string; isAdult: boolean }[];
   } = { MediaTagCollection: [] };
-  if (anilistLane)
+  if (shape.tags)
     try {
       tagCollection = await cached('anilist-tags', 24 * 3600_000, () =>
         anilist<typeof tagCollection>(
@@ -566,12 +576,12 @@ export async function catalogFilters(
       .map(([category, names]) => ({ category, names: names.sort(), adult: category === 'adult' }))
       .sort((a, b) => rank(a.category) - rank(b.category)),
     keywordSearch: false,
-    status: !BOOK_KINDS.has(kind),
-    year: true,
-    season: anilistLane,
-    score: anilistLane,
+    status,
+    year,
+    season,
+    score,
     // "18+ only" filter: mixed mode only (the 18+ only mode already shows nothing else).
-    adult: scope === 'on' && anilistLane,
+    adult: scope === 'on' && shape.adult,
   };
 }
 export async function genres(signal?: AbortSignal): Promise<string[]> {
@@ -982,18 +992,8 @@ export interface AnimeAiring {
   episode: number;
   airingAt: string;
 }
-/**
- * Episodes airing between two dates: every followed anime, plus (unless `onlyIds`) the season's
- * popular shows so the planning is not empty before anything is followed. Cached 30 minutes.
- */
-export async function animeAiring(
-  from: Date,
-  to: Date,
-  followed: number[],
-  onlyIds: boolean,
-): Promise<AnimeAiring[]> {
-  const range = { from: Math.floor(from.getTime() / 1000), to: Math.floor(to.getTime() / 1000) };
-  type Row = { episode: number; airingAt: number; media: AniMedia & { popularity?: number } };
+type AiringRow = { episode: number; airingAt: number; media: AniMedia & { popularity?: number } };
+async function loadAiring(from: number, to: number, ids?: number[]) {
   const query = `query($from: Int, $to: Int, $page: Int, $ids: [Int]) {
     Page(page: $page, perPage: 50) {
       pageInfo { hasNextPage }
@@ -1002,41 +1002,55 @@ export async function animeAiring(
       }
     }
   }`;
-  const load = async (ids: number[] | undefined) => {
-    const rows: Row[] = [];
-    // A week airs several hundred episodes: read up to 8 pages (400) of the week's schedule.
-    for (let page = 1; page <= (ids ? 4 : 8); page++) {
-      const data = await anilist<{
-        Page: { pageInfo: { hasNextPage: boolean }; airingSchedules: Row[] };
-      }>(query, { ...range, page, ...(ids ? { ids } : {}) });
-      rows.push(...data.Page.airingSchedules);
-      if (!data.Page.pageInfo.hasNextPage) break;
-    }
-    return rows;
-  };
-  const key = `anime-airing:${range.from}:${range.to}`;
-  const [mine, popular] = await Promise.all([
-    followed.length
-      ? cached(`${key}:${[...followed].sort((a, b) => a - b).join(',')}`, 30 * 60_000, () =>
-          load(followed.slice(0, 200)),
-        )
-      : Promise.resolve([] as Row[]),
-    onlyIds
-      ? Promise.resolve([] as Row[])
-      : cached(`${key}:popular`, 30 * 60_000, () => load(undefined)),
-  ]);
+  const rows: AiringRow[] = [];
+  for (let page = 1; page <= 4; page++) {
+    const data = await anilist<{
+      Page: { pageInfo: { hasNextPage: boolean }; airingSchedules: AiringRow[] };
+    }>(query, { from, to, page, ...(ids ? { ids } : {}) });
+    rows.push(...data.Page.airingSchedules);
+    if (!data.Page.pageInfo.hasNextPage) break;
+  }
+  return rows;
+}
+const DAY_MS = 86400_000;
+/**
+ * AniList's schedule is kept one UTC day at a time, whatever the window asked for: home, planning
+ * and the catalog share the same days, and a day already read is never asked for again because the
+ * clock moved. Today and its neighbours are read again after 30 minutes, the others after 12 hours.
+ */
+const airingDay = (start: number) => ({
+  key: `anime-airing:day:${new Date(start).toISOString().slice(0, 10)}`,
+  ttl: Math.abs(Date.now() - DAY_MS / 2 - start) < 1.5 * DAY_MS ? 30 * 60_000 : 12 * 3600_000,
+  load: () => loadAiring(start / 1000 - 1, (start + DAY_MS) / 1000),
+});
+/** The UTC days a window touches, newest first. */
+function airingDays(from: Date, to: Date) {
+  const days: ReturnType<typeof airingDay>[] = [];
+  for (
+    let start = Math.floor((to.getTime() - 1) / DAY_MS) * DAY_MS;
+    start + DAY_MS > from.getTime();
+    start -= DAY_MS
+  )
+    days.push(airingDay(start));
+  return days;
+}
+function airingOf(rows: AiringRow[], from: Date, to: Date, followed: number[]): AnimeAiring[] {
+  const mine = new Set(followed);
   const seen = new Set<string>();
   const visible = mediaVisibility();
   // Every reasonably known show, not only the most popular ones.
   // 18+ only: 18+ shows are much less popular; every one airing is kept.
   const adultOnly = adultScope() === 'only';
-  return [
-    ...mine,
-    ...popular.filter(
-      (r) => (r.media.popularity ?? 0) >= 2_000 || (adultOnly && Boolean(r.media.isAdult)),
-    ),
-  ]
+  return rows
     .filter((r) => {
+      const at = r.airingAt * 1000;
+      if (at < from.getTime() || at >= to.getTime()) return false;
+      if (
+        !mine.has(r.media.id) &&
+        (r.media.popularity ?? 0) < 2_000 &&
+        !(adultOnly && Boolean(r.media.isAdult))
+      )
+        return false;
       const k = `${r.media.id}:${r.episode}`;
       if (seen.has(k)) return false;
       seen.add(k);
@@ -1058,6 +1072,101 @@ export async function animeAiring(
       };
     })
     .filter((a) => visible(a.media));
+}
+/**
+ * Episodes airing between two dates: every followed anime, plus (unless `onlyIds`) the season's
+ * known shows so the planning is not empty before anything is followed. Waits for every day; a day
+ * AniList refuses is left out, and only a window without any day fails.
+ */
+export async function animeAiring(
+  from: Date,
+  to: Date,
+  followed: number[],
+  onlyIds: boolean,
+): Promise<AnimeAiring[]> {
+  if (onlyIds) {
+    if (!followed.length) return [];
+    const ids = [...followed].sort((a, b) => a - b);
+    const start = Math.floor(from.getTime() / 1000);
+    const end = Math.floor(to.getTime() / 1000);
+    const key = createHash('sha256').update(ids.join(',')).digest('hex').slice(0, 16);
+    const rows = await cached(`anime-airing:ids:${start}:${end}:${key}`, 30 * 60_000, () =>
+      loadAiring(start, end, ids.slice(0, 200)),
+    );
+    return airingOf(rows, from, to, followed);
+  }
+  const days = airingDays(from, to);
+  const loaded: AiringRow[][] = new Array(days.length).fill(null);
+  let failure: unknown;
+  await eachConcurrent(
+    days.map((day, i) => [day, i] as const),
+    2,
+    async ([day, i]) => {
+      loaded[i] = await cached(day.key, day.ttl, day.load).catch((error) => {
+        failure = error;
+        return null as unknown as AiringRow[];
+      });
+    },
+  );
+  if (failure && !loaded.some(Boolean)) throw failure;
+  return airingOf(
+    loaded.flatMap((rows) => rows ?? []),
+    from,
+    to,
+    followed,
+  );
+}
+/**
+ * The same window without waiting for all of it: the days already known, newest first and without
+ * a hole, `pending` while the next ones load, `partial` when AniList refused one (tried again
+ * after its cooldown). An empty list therefore only means "nothing aired" when neither is set.
+ */
+export async function airingSnapshot(
+  from: Date,
+  to: Date,
+  followed: number[],
+): Promise<{ airing: AnimeAiring[] } & LoadState> {
+  const days = airingDays(from, to);
+  const read = async () => {
+    const rows: AiringRow[] = [];
+    let pending = false;
+    let partial = false;
+    for (const day of days) {
+      const { at, loading } = metadataEntry(day.key);
+      if (at) {
+        if (!pending) rows.push(...(await cached(day.key, day.ttl, day.load)));
+      } else if (at === null || loading) pending = true;
+      else partial = true;
+    }
+    return { rows, pending, partial };
+  };
+  // Two days at a time (a whole cold week at once would use up AniList's allowance), going on
+  // whether or not the page asks again. A refused day waits for its cooldown.
+  const newest = Promise.withResolvers<void>();
+  void eachConcurrent(days, 2, async (day) => {
+    if (metadataEntry(day.key).at) return;
+    await cached(day.key, day.ttl, day.load, { initial: () => [] });
+    await cached(day.key, day.ttl, day.load).catch(() => undefined);
+    if (day === days[0]) newest.resolve();
+  }).catch(() => undefined);
+  let state = await read();
+  if (state.pending && !state.rows.length) {
+    // Nothing to show yet: the newest day usually answers within a second.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      newest.promise,
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 1500);
+      }),
+    ]);
+    clearTimeout(timer);
+    state = await read();
+  }
+  return {
+    airing: airingOf(state.rows, from, to, followed),
+    pending: state.pending,
+    partial: state.partial,
+  };
 }
 
 /**

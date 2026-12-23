@@ -26,6 +26,14 @@
 
 ### Fixed
 
+- Catalog: works no longer move while the page loads. A card keeps its place when a slower catalog
+  gives its work another identity (a season replaced by the whole show) or leaves it out, and the
+  filter menus are all there from the first frame instead of wrapping later and pushing the grid down.
+- Latest episodes: opening the view asked AniList for the whole week again every time and showed
+  "no releases" when the answer took over 2.5 seconds or was refused. The schedule is now kept day
+  by day (shared with home and planning), days appear as they load, and a refusal says so and is
+  tried again without reloading the page. The unused copies also pushed useful data out of the cache.
+- Latest releases: a list opened more than half an hour ago is read again on the next visit.
 - Kavita covers are no longer replaced unless asked for: **Settings → Kavita → Replace Kavita’s
   covers with Bunko’s**, off by default. A work can still opt out on its own.
 - Kavita covers: the cover chosen in Bunko never reached Kavita, which rejects the format it was

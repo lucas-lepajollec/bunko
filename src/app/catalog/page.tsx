@@ -3,12 +3,13 @@ import { SlidingHighlight } from '@/components/sliding-highlight';
 import { ScrollStrip } from '@/components/scroll-strip';
 import { KIND_IDS, KINDS as KIND_DEFS, isVideoKind } from '@/domain/kinds';
 import { Select } from '@/components/select';
-import { Suspense, useEffect, useMemo } from 'react';
+import { Suspense, useCallback, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import useSWRInfinite from 'swr/infinite';
 import Link from 'next/link';
 import { CalendarDays } from 'lucide-react';
 import type {
+  ChapterRelease,
   PublicSettings,
   DiscoverKind,
   DiscoverPage,
@@ -19,8 +20,8 @@ import type {
 } from '@/types/shared';
 import { SEASONS, formatStartDate } from '@/lib/client/season';
 import { api, useApi, useProgressiveSearch } from '@/lib/client/api';
-import { catalogLoading } from '@/lib/client/catalog-loading';
-import { useStableOrder } from '@/lib/client/stable-order';
+import { catalogLoading, releasesLoading, useReloadWhile } from '@/lib/client/catalog-loading';
+import { useStableOrder, workAliases } from '@/lib/client/stable-order';
 import { choiceLabel, inUniverse, useUniverse, searchTypeOf } from '@/lib/client/universe';
 import { useI18n } from '@/i18n/I18nProvider';
 import { Page } from '@/components/shell';
@@ -32,6 +33,27 @@ import { Empty, ErrorNote, PageTitle, PosterSkeletons, cx, smallButton } from '@
 
 const KINDS: DiscoverKind[] = ['all', ...KIND_IDS];
 const SORTS: DiscoverSort[] = ['trending', 'popular', 'score', 'new'];
+
+/** The release under whichever id its catalogs publish it: the work, then the number. */
+const releaseAliases = (r: ChapterRelease) => {
+  const number = `${r.unit ?? 'chapter'}:${r.season ?? 1}:${r.chapter ?? r.volume ?? r.label}`;
+  return workAliases(r.media).map((id) => `${id}#${number}`);
+};
+/** Names a listed work can come back under, the seasons it replaced included. */
+const aliasesWith = (seasons: Record<string, string[]>) => (m: UnifiedMedia) => [
+  ...workAliases(m),
+  ...(seasons[m.id] ?? []),
+];
+/**
+ * The release list a visit reads. Loaded pages stay in memory so that Back finds them; after half
+ * an hour a new visit starts a new list instead of showing this morning's.
+ */
+const RELEASES_VISIT_MS = 30 * 60_000;
+let releasesVisit = 0;
+const currentReleasesVisit = () => {
+  if (Date.now() - releasesVisit > RELEASES_VISIT_MS) releasesVisit = Date.now();
+  return releasesVisit;
+};
 
 export default function CatalogPage() {
   return (
@@ -100,8 +122,12 @@ function Catalog() {
     }
     router.replace(`${pathname}${next.size ? `?${next}` : ''}`, { scroll: false });
   };
+  // What decides which works may be listed. Part of each list's address, so a change starts it again
+  // and nothing the new choice excludes stays on screen.
+  const audience = `${universe.adultAllowed ? 1 : 0}${universe.adultMode ? 1 : 0}${universe.hiddenSections.map((id) => `,${id}`).join('')}`;
   const query = (page: number) => {
     const q = new URLSearchParams({
+      audience,
       sort,
       page: String(page),
       perPage: kind === 'all' ? '8' : '32',
@@ -128,6 +154,7 @@ function Catalog() {
       revalidateFirstPage: false,
     },
   );
+  const [visit] = useState(currentReleasesVisit);
   const releases = useSWRInfinite<ReleasesPage>(
     (index, previous: ReleasesPage | null) => {
       if (!universe.ready || q || view !== 'chapters' || (previous && !previous.nextCursor))
@@ -137,28 +164,34 @@ function Catalog() {
       if (section) r.set('section', section);
       if (genre) r.set('genre', genre);
       if (previous?.nextCursor) r.set('cursor', previous.nextCursor);
-      return `/api/releases${r.size ? `?${r}` : ''}`;
+      r.set('visit', String(visit));
+      r.set('audience', audience);
+      return `/api/releases?${r}`;
     },
     (path: string) => api<ReleasesPage>(path),
     { revalidateFirstPage: false },
   );
-  const rawReleaseItems = (releases.data ?? []).flatMap((p) => p.items);
+  const rawReleaseItems = (releases.data ?? []).flatMap((p) => p?.items ?? []);
   const releaseItems = useStableOrder(
     rawReleaseItems,
     (r) => r.id,
-    `releases:${kind}:${section ?? ''}:${genre}`,
+    `releases:${kind}:${section ?? ''}:${genre}:${visit}:${audience}`,
+    { aliasesOf: releaseAliases, retain: true },
   );
-  const releasesPending = releases.data?.some((p) => p.pending) ?? false;
+  const releasesState = releasesLoading(releases.data, Boolean(releases.error));
+  const releasesPending = releasesState.pending;
   const mutateReleases = releases.mutate;
-  useEffect(() => {
-    if (!releasesPending) return;
-    const timer = setInterval(() => {
-      void mutateReleases((data) => data, { revalidate: (page) => Boolean(page?.pending) }).catch(
-        () => {},
-      );
-    }, 1500);
-    return () => clearInterval(timer);
-  }, [releasesPending, mutateReleases]);
+  const releasesFailed = Boolean(releases.error);
+  useReloadWhile(
+    q || view !== 'chapters' ? 0 : releasesState.interval,
+    useCallback(
+      () =>
+        mutateReleases((data) => data, {
+          revalidate: (page) => Boolean(releasesFailed || page?.pending || page?.partial),
+        }),
+      [mutateReleases, releasesFailed],
+    ),
+  );
   const releasesMore =
     releases.isLoading ||
     (releases.size > 0 && releases.data && typeof releases.data[releases.size - 1] === 'undefined');
@@ -214,48 +247,33 @@ function Catalog() {
     }
     return out;
   }, [pages.data]);
-  const catalogScope = `catalog:${kind}:${section ?? ''}:${sort}:${genre}:${status}:${year ?? ''}:${season}:${tags.join(',')}:${minScore ?? ''}:${adultOnly ? '1' : '0'}`;
-  const items = useStableOrder(rawItems, (m) => m.id, catalogScope);
+  const catalogScope = `catalog:${kind}:${section ?? ''}:${sort}:${genre}:${status}:${year ?? ''}:${season}:${tags.join(',')}:${minScore ?? ''}:${adultOnly ? '1' : '0'}:${audience}`;
+  const seasons = useMemo(
+    () =>
+      Object.assign({}, ...(pages.data ?? []).map((p) => p?.seasons)) as Record<string, string[]>,
+    [pages.data],
+  );
+  const items = useStableOrder(rawItems, (m) => m.id, catalogScope, {
+    aliasesOf: aliasesWith(seasons),
+    retain: true,
+  });
   const catalogState = catalogLoading(pages.data, Boolean(pages.error));
   const enriching = catalogState.pending;
-  const refreshInterval = catalogState.interval;
   const mutatePages = pages.mutate;
-  useEffect(() => {
-    if (q || view === 'chapters' || !refreshInterval) return;
-    let stopped = false;
-    let running = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      if (stopped || running) return;
-      if (document.visibilityState === 'hidden' || !navigator.onLine) {
-        timer = setTimeout(poll, refreshInterval);
-        return;
-      }
-      running = true;
-      // SWR Infinite's generic refresh interval skips cached pages when revalidateFirstPage=false.
-      // Explicitly select pending pages while retaining every completed page in the browser cache.
-      await mutatePages((data) => data, {
-        revalidate: (page) => Boolean(pages.error || page?.pending || page?.warnings?.length),
-      }).catch(() => {});
-      running = false;
-      if (!stopped) timer = setTimeout(poll, refreshInterval);
-    };
-    const resume = () => {
-      clearTimeout(timer);
-      void poll();
-    };
-    timer = setTimeout(poll, refreshInterval);
-    document.addEventListener('visibilitychange', resume);
-    window.addEventListener('online', resume);
-    window.addEventListener('focus', resume);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', resume);
-      window.removeEventListener('online', resume);
-      window.removeEventListener('focus', resume);
-    };
-  }, [refreshInterval, mutatePages, pages.error, q, view]);
+  const pagesFailed = Boolean(pages.error);
+  useReloadWhile(
+    q || view === 'chapters' ? 0 : catalogState.interval,
+    // SWR Infinite's generic refresh interval skips cached pages when revalidateFirstPage=false.
+    // Explicitly select pending pages while retaining every completed page in the browser cache.
+    useCallback(
+      () =>
+        mutatePages((data) => data, {
+          revalidate: (page) =>
+            Boolean(pagesFailed || page?.pending || page?.partial || page?.warnings?.length),
+        }),
+      [mutatePages, pagesFailed],
+    ),
+  );
   const last = pages.data?.[pages.data.length - 1];
   const loadingMore =
     pages.isLoading ||
@@ -267,6 +285,7 @@ function Catalog() {
     rawSearchItems,
     (m) => m.id,
     `search:${kind}:${section ?? ''}:${q}`,
+    { aliasesOf: aliasesWith(searched.data?.seasons ?? {}) },
   );
   const dated = sort === 'new' || Boolean(season) || Boolean(year);
 
@@ -388,7 +407,7 @@ function Catalog() {
                   ))}
               </div>
             </div>
-            {!tmdbKind || settings.data?.catalogs?.configured.tmdb ? (
+            {!tmdbKind || !settings.data || settings.data.catalogs?.configured.tmdb ? (
               <CatalogFilterBar
                 kind={kind}
                 section={section}
@@ -439,11 +458,7 @@ function Catalog() {
               : loadingMore || enriching
         }
         partial={
-          q
-            ? searched.partial
-            : view === 'chapters'
-              ? releases.data?.some((p) => p.partial)
-              : catalogState.partial
+          q ? searched.partial : view === 'chapters' ? releasesState.partial : catalogState.partial
         }
       />
       {view === 'chapters' && !q ? (
@@ -453,13 +468,15 @@ function Catalog() {
             {releaseItems.map((r) => (
               <ReleaseCard key={r.id} release={r} />
             ))}
-            {releasesMore && <PosterSkeletons count={16} />}
+            {(releasesMore || releasesPending) && <PosterSkeletons count={16} />}
           </div>
           {!releasesMore &&
             !releasesPending &&
-            !releases.data?.some((p) => p.partial) &&
             !releases.error &&
-            releaseItems.length === 0 && (
+            releaseItems.length === 0 &&
+            (releasesState.partial ? (
+              <Empty title={t('catalog.releasesBusy')}>{t('catalog.releasesBusyBody')}</Empty>
+            ) : (
               <Empty
                 title={t(
                   kind !== 'all' && KIND_DEFS[kind].unit === 'chapter'
@@ -469,7 +486,7 @@ function Catalog() {
               >
                 {t('home.noReleasesBody')}
               </Empty>
-            )}
+            ))}
           {releases.data?.[releases.data.length - 1]?.nextCursor && !releasesMore && (
             <button
               type="button"

@@ -1,4 +1,4 @@
-import type { ChapterRelease, UnifiedMedia } from '@/types/shared';
+import type { ChapterRelease, LoadState, UnifiedMedia } from '@/types/shared';
 import { KINDS, type Kind } from '@/domain/kinds';
 import { listTracked } from './db';
 import { ADULT_ONLY_PARAMS, fromTmdb, isAnime, tmdbConfigured, tmdbDetail, tmdbJson } from './tmdb';
@@ -49,7 +49,12 @@ function episodeCard(
  * Look several shows up at once (four at a time), results in input order. Nothing new is
  * started after the budget: a slow TMDB yields partial results instead of piling up work.
  */
-async function lookUp<T, R>(items: T[], run: (item: T) => Promise<R | null>, budgetMs = 8000) {
+async function lookUp<T, R>(
+  items: T[],
+  run: (item: T) => Promise<R | null>,
+  state: LoadState,
+  budgetMs = 8000,
+) {
   const results: (R | null)[] = new Array(items.length).fill(null);
   const deadline = AbortSignal.timeout(budgetMs);
   await eachConcurrent(
@@ -59,17 +64,26 @@ async function lookUp<T, R>(items: T[], run: (item: T) => Promise<R | null>, bud
       results[i] = await run(item).catch(() => null);
     },
     deadline,
-  );
+  ).catch(() => {
+    // Out of time: what was read stays cached, the next look continues from there.
+    state.partial = true;
+  });
   return results;
 }
 
-async function seriesEpisodes(from: string, to: string): Promise<ChapterRelease[]> {
+async function seriesEpisodes(
+  from: string,
+  to: string,
+  state: LoadState,
+): Promise<ChapterRelease[]> {
   const followed = listTracked().filter((t) => t.media.id.startsWith('tmdbtv:'));
   const cards: ChapterRelease[] = [];
   const seen = new Set<string>();
   // Followed shows first: their episodes matter more than the general "on the air" list.
-  const details = await lookUp(followed.slice(0, 60), (t) =>
-    tmdbDetail('tv', Number(t.media.id.slice('tmdbtv:'.length))),
+  const details = await lookUp(
+    followed.slice(0, 60),
+    (t) => tmdbDetail('tv', Number(t.media.id.slice('tmdbtv:'.length))),
+    state,
   );
   for (const [i, t] of followed.slice(0, 60).entries()) {
     const detail = details[i];
@@ -89,10 +103,15 @@ async function seriesEpisodes(from: string, to: string): Promise<ChapterRelease[
     '/tv/on_the_air',
     { page: '1' },
     HOUR,
-  ).catch(() => ({ results: [] }));
+  ).catch(() => {
+    state.partial = true;
+    return { results: [] };
+  });
   const shows = onAir.results.slice(0, 20).filter((show) => !isAnime(show as never));
-  const allFacts = await lookUp(shows, (show) =>
-    tmdbJson<ShowFacts & Record<string, unknown>>(`/tv/${show.id}`, {}, 12 * HOUR),
+  const allFacts = await lookUp(
+    shows,
+    (show) => tmdbJson<ShowFacts & Record<string, unknown>>(`/tv/${show.id}`, {}, 12 * HOUR),
+    state,
   );
   for (const facts of allFacts) {
     if (!facts) continue;
@@ -117,7 +136,7 @@ async function seriesEpisodes(from: string, to: string): Promise<ChapterRelease[
 }
 
 /** Films released between two days (theatrical or digital), live action or animated. */
-async function filmReleases(from: string, to: string, animation: boolean) {
+async function filmReleases(from: string, to: string, animation: boolean, state: LoadState) {
   const data = await tmdbJson<{ results: Record<string, unknown>[] }>(
     '/discover/movie',
     {
@@ -128,7 +147,10 @@ async function filmReleases(from: string, to: string, animation: boolean) {
       ...(adultScope() === 'only' ? ADULT_ONLY_PARAMS : {}),
     },
     6 * HOUR,
-  ).catch(() => ({ results: [] }));
+  ).catch(() => {
+    state.partial = true;
+    return { results: [] as Record<string, unknown>[] };
+  });
   const followed = new Map(listTracked().map((t) => [t.media.id, t.id]));
   return data.results
     .filter((m) => !isAnime(m as never))
@@ -152,8 +174,16 @@ async function filmReleases(from: string, to: string, animation: boolean) {
     });
 }
 
-/** Releases of the TMDB kinds between two dates, newest first. */
-export async function tmdbReleases(kind: Kind | 'all', fromDate: Date, toDate: Date) {
+/**
+ * Releases of the TMDB kinds between two dates, newest first. `state.partial` is set when a list
+ * could not be read, so an empty answer is not taken for "nothing came out".
+ */
+export async function tmdbReleases(
+  kind: Kind | 'all',
+  fromDate: Date,
+  toDate: Date,
+  state: LoadState = {},
+) {
   // Only the kinds whose releases come from TMDB (the kind registry says which).
   if (kind !== 'all' && KINDS[kind].releases !== 'tmdb') return [];
   if (!tmdbConfigured()) return [];
@@ -161,9 +191,13 @@ export async function tmdbReleases(kind: Kind | 'all', fromDate: Date, toDate: D
   const to = day(toDate);
   const visible = mediaVisibility();
   const parts = await Promise.all([
-    kind === 'all' || kind === 'series' ? seriesEpisodes(from, to) : Promise.resolve([]),
-    kind === 'all' || kind === 'movies' ? filmReleases(from, to, false) : Promise.resolve([]),
-    kind === 'all' || kind === 'animation' ? filmReleases(from, to, true) : Promise.resolve([]),
+    kind === 'all' || kind === 'series' ? seriesEpisodes(from, to, state) : Promise.resolve([]),
+    kind === 'all' || kind === 'movies'
+      ? filmReleases(from, to, false, state)
+      : Promise.resolve([]),
+    kind === 'all' || kind === 'animation'
+      ? filmReleases(from, to, true, state)
+      : Promise.resolve([]),
   ]);
   return parts
     .flat()

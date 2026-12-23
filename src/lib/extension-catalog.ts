@@ -5,6 +5,7 @@ import type {
   ChapterRelease,
   DiscoverPage,
   DiscoverQuery,
+  LoadState,
   MediaDetail,
   UnifiedMedia,
   VideoDetail,
@@ -279,6 +280,7 @@ async function readCatalog(
   target: ExtensionTarget,
   signal?: AbortSignal,
   sort?: string,
+  state: LoadState = {},
 ): Promise<CatalogEntry[]> {
   // Only the extensions the account's 18+ mode shows (see `extensionCatalogAddons`).
   const addons = await extensionCatalogAddons(signal);
@@ -322,6 +324,7 @@ async function readCatalog(
       ),
   );
   const lanes = pages.flatMap((page) => (page.status === 'fulfilled' ? [page.value] : []));
+  if (lanes.length < pages.length) state.partial = true;
   // Round-robin the catalogs: one large section must not hide the others behind its rows.
   const seen = new Set<string>();
   const seenTitles = new Set<string>();
@@ -755,8 +758,10 @@ export async function extensionReleases(
   to: Date,
   target: ExtensionTarget = { section: null },
   signal?: AbortSignal,
+  /** `partial` is set when an extension did not answer. */
+  state: LoadState = {},
 ): Promise<ChapterRelease[]> {
-  const entries = await readCatalog({ skip: 0 }, target, signal, 'new');
+  const entries = await readCatalog({ skip: 0 }, target, signal, 'new', state);
   const tracked = listTracked();
   const out: ChapterRelease[] = [];
   for (const { addon, meta, catalog } of usable(entries))
