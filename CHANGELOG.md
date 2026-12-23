@@ -19,6 +19,8 @@
 
 ### Changed
 
+- Release checks use about a quarter of the CPU time, and every read of the library after a change is
+  faster on servers with many known releases.
 - The browser only downloads the interface language in use instead of all five: about 130 KB less
   (compressed) to load and read on the first visit and after each update.
 
