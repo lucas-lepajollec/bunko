@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { recordMove, sheetOf } from '@/lib/client/sheet-origin';
+import { placeOf, recordMove, stepsBack } from '@/lib/client/sheet-origin';
 
 const sheet = '/title/anilist/30002';
 
 describe('sheet origin', () => {
   it('recognises a work sheet, not its settings', () => {
-    expect(sheetOf(`${sheet}?season=2`)).toBe(sheet);
-    expect(sheetOf(`${sheet}/settings`)).toBeNull();
-    expect(sheetOf('/catalog?kind=manga')).toBeNull();
+    expect(placeOf(`${sheet}?season=2`)).toBe(sheet);
+    expect(placeOf(`${sheet}/settings`)).toBeNull();
+    expect(placeOf('/catalog?kind=manga')).toBeNull();
   });
 
   it('records the page a sheet was opened from', () => {
@@ -37,5 +37,26 @@ describe('sheet origin', () => {
     for (let i = 0; i < 70; i++) origins = recordMove(origins, '/', `/title/anilist/${i}`);
     expect(Object.keys(origins)).toHaveLength(60);
     expect(origins).not.toHaveProperty('/title/anilist/0');
+  });
+
+  it('gives a source page its own origin, kept while its works are looked at', () => {
+    const source = '/source/123';
+    expect(placeOf(`${source}?mode=latest`)).toBe(source);
+    const origins = recordMove({}, '/sources?tab=catalog', source);
+    expect(origins).toEqual({ [source]: '/sources?tab=catalog' });
+    expect(recordMove(origins, '/title/suwayomi/9', source)).toBe(origins);
+    // A work opened from the source goes back to it as it was filtered.
+    expect(recordMove({}, `${source}?mode=search&q=blue`, sheet)).toEqual({
+      [sheet]: `${source}?mode=search&q=blue`,
+    });
+  });
+
+  it('finds how far back the origin is, past the chapters read in between', () => {
+    const at = (path: string) => `https://bunko.example${path}`;
+    const entries = [at('/'), at('/search?q=a%20b'), at(sheet), at('/read/1'), at(sheet)];
+    expect(stepsBack(entries, 4, '/search?q=a+b')).toBe(-3);
+    expect(stepsBack(entries, 4, '/library')).toBeNull();
+    // Only entries before the current one count.
+    expect(stepsBack([at('/'), at(sheet), at('/library')], 1, '/library')).toBeNull();
   });
 });

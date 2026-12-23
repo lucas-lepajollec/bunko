@@ -2,6 +2,7 @@ import { storedCoverFileExists } from './stored-covers';
 import { storedCover, storeCover, readStoredCover } from './stored-covers';
 import type { CoverOption, TrackedMedia, UnifiedMedia } from '@/types/shared';
 import { statement, getTracked, listTracked, writeVersion } from './db';
+import { getSettings } from './settings';
 import { tenantState } from './tenant-context';
 import { matchKavita } from './kavita-index';
 import { jellyfinIndex, jellyfinPresence } from './jellyfin';
@@ -131,7 +132,10 @@ export async function syncTrackedCover(
   return resolutionGate(async () => {
     const t = getTracked(id);
     if (!t) return;
-    const series = matchKavita(storedMedia(id), t.kavitaSeriesId);
+    // No series to send to unless the account chose to put its covers in Kavita.
+    const series = getSettings().kavitaCovers
+      ? matchKavita(storedMedia(id), t.kavitaSeriesId)
+      : null;
     const context = coverContext(t.media.id, t.identity, t.coverChoice);
     const current = () => {
       const entry = getTracked(id);
@@ -148,8 +152,16 @@ export async function syncTrackedCover(
     const status = (state: 'pending' | 'synced' | 'failed', error: string | null = null) => {
       if (!series || !linked()) return;
       const saved = storedCover(id);
-      statement(`INSERT OR REPLACE INTO kavita_cover_status
-        (tracked_id,context,hash,series_id,state,error) VALUES(?,?,?,?,?,?)`).run(
+      // Written only when it changes, and a retry keeps saying "failed" until it succeeds: going
+      // through "pending" each time made every view rebuild and every open browser refetch.
+      statement(`INSERT INTO kavita_cover_status
+        (tracked_id,context,hash,series_id,state,error) VALUES(?,?,?,?,?,?)
+        ON CONFLICT(tracked_id) DO UPDATE SET context=excluded.context,hash=excluded.hash,
+          series_id=excluded.series_id,state=excluded.state,error=excluded.error
+        WHERE context IS NOT excluded.context OR hash IS NOT excluded.hash
+          OR series_id IS NOT excluded.series_id
+          OR (state IS NOT excluded.state AND NOT (state='failed' AND excluded.state='pending'))
+          OR (state=excluded.state AND error IS NOT excluded.error)`).run(
         id,
         context,
         saved?.context === context ? saved.hash : '',
@@ -302,8 +314,8 @@ export async function syncTrackedCovers(parentSignal?: AbortSignal, backfillOnly
     .filter(
       (t) =>
         // Full sweep: every work that has something to fetch a cover from; works with nothing
-        // follow the growing wait.
-        (!backfillOnly && (hasCandidate(t) || due(t))) ||
+        // follow the growing wait, and so do covers Kavita refused.
+        (!backfillOnly && ((hasCandidate(t) && t.kavitaCover.state !== 'failed') || due(t))) ||
         ((t.kavitaCover.state === 'pending' ||
           t.kavitaCover.state === 'failed' ||
           !t.coverUrl?.startsWith('/api/covers/')) &&
@@ -315,13 +327,16 @@ export async function syncTrackedCovers(parentSignal?: AbortSignal, backfillOnly
       const t = queue[i];
       if (signal.aborted) return;
       setJobProgress('covers', { done: i, total: queue.length, detail: t.title });
+      let refused = false;
       try {
         await syncTrackedCover(t.id, signal);
       } catch {
-        /* Persisted choices retry next cycle. */
+        // Persisted choices retry later; an interrupted pass is not a failure of the cover.
+        refused = !signal.aborted;
       } finally {
         const last = checked.get(t.id);
-        const resolved = Boolean(storedCover(t.id));
+        // A cover stored here but refused by Kavita waits longer each time too.
+        const resolved = !refused && Boolean(storedCover(t.id));
         statement('INSERT OR REPLACE INTO worker_state(key,value) VALUES(?,?)').run(
           `tracked_cover_checked:${t.id}`,
           JSON.stringify({

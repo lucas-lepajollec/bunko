@@ -1426,6 +1426,24 @@ function KavitaTargets({
           className="accent-fg size-[18px]"
         />
       </Row>
+      <Row label={t('kavita.covers')} tip={t('kavita.coversTip')}>
+        <input
+          type="checkbox"
+          checked={settings.kavitaCovers ?? false}
+          onChange={async (e) => {
+            try {
+              onSaved(
+                await send<Settings>('/api/settings', 'PATCH', {
+                  kavitaCovers: e.target.checked,
+                }),
+              );
+            } catch (err) {
+              setError(errorText(t, err));
+            }
+          }}
+          className="accent-fg size-[18px]"
+        />
+      </Row>
       {admin === false && (
         <Notice tone="bad" title={t('kavita.notAdmin')}>
           {t('kavita.notAdminBody')}

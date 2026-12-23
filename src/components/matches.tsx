@@ -9,6 +9,7 @@ import type {
   CoverOption,
   KavitaMap,
   MediaDetail,
+  PublicSettings,
   TrackedMedia,
   UnifiedMedia,
 } from '@/types/shared';
@@ -394,6 +395,7 @@ export function KavitaTab({
   onMap: (map: KavitaMap | null) => void;
 }) {
   const { t, n } = useI18n();
+  const settings = useApi<PublicSettings>('/api/settings').data;
   return (
     <div className="flex flex-col gap-4">
       <Current
@@ -407,7 +409,8 @@ export function KavitaTab({
         empty={t('match.kavitaNone')}
       />
       <Hint>{t('match.kavitaHint')}</Hint>
-      {media.kavita && (
+      {/* Each work can opt out once the account sends its covers to Kavita (Settings → Kavita). */}
+      {media.kavita && settings?.kavitaCovers && (
         <label className="flex items-center justify-between gap-4 rounded-2xl bg-white/[0.04] p-3 text-sm">
           <span className="flex flex-col gap-0.5">
             <span>{t('match.kavitaCoverSync')}</span>

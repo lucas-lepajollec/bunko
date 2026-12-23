@@ -116,6 +116,7 @@ beforeEach(() => {
         kavitaApiKey: 'private-kavita',
         kavitaAuthMode: 'api-key',
         autoImportKavita: false,
+        kavitaCovers: true,
         libraryTargets: { MANGA: { libraryId: 1, folder: '/library/Manga' } },
       });
       setSourcePreferences({ enabledSourceIds: [], languages: ['en'] });

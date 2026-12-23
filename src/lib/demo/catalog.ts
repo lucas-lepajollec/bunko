@@ -831,7 +831,9 @@ function seedToMedia(s: DemoSeedWork): UnifiedMedia {
     chapters: s.chapters,
     episodes: s.episodes,
     webUrl: null,
-    providers: [s.id.startsWith('tmdb:') ? 'tmdb' : s.id.startsWith('local:') ? 'local' : 'anilist'],
+    providers: [
+      s.id.startsWith('tmdb:') ? 'tmdb' : s.id.startsWith('local:') ? 'local' : 'anilist',
+    ],
     sources: isReading
       ? [
           {
@@ -920,12 +922,13 @@ export function buildDemoVideoDetail(id: string): VideoDetail | undefined {
   const seasons = Array.from({ length: seasonsCount }, (_, idx) => {
     const num = idx + 1;
     const count = idx === seasonsCount - 1 ? totalEps - perSeason * idx : perSeason;
-    const aired = s.status === 'RELEASING' && idx === seasonsCount - 1 ? Math.max(1, count - 2) : count;
+    const aired =
+      s.status === 'RELEASING' && idx === seasonsCount - 1 ? Math.max(1, count - 2) : count;
     const list = Array.from({ length: count }, (_, epIdx) => ({
       number: epIdx + 1,
       title: EPISODE_TITLES[(epIdx + idx * 5) % EPISODE_TITLES.length],
       thumbnail: banner,
-      airDate: `${s.year + idx}-${String(((epIdx % 10) + 1)).padStart(2, '0')}-07`,
+      airDate: `${s.year + idx}-${String((epIdx % 10) + 1).padStart(2, '0')}-07`,
     }));
     const nextDate = new Date(Date.now() + 3 * 86_400_000).toISOString();
     return {
@@ -1020,7 +1023,10 @@ export function buildDemoMediaDetail(id: string, tracked?: TrackedMedia): MediaD
   };
 }
 
-export function buildDemoChapters(mediaId: string, tracked?: TrackedMedia): {
+export function buildDemoChapters(
+  mediaId: string,
+  tracked?: TrackedMedia,
+): {
   chapters: MergedChapter[];
   inKavita: number[];
   ownedVolumes: number[];
@@ -1072,30 +1078,242 @@ interface InitialTrackSpec {
 }
 
 const INITIAL_TRACK_SPECS: InitialTrackSpec[] = [
-  { id: 1, mediaId: 'anilist:900101', status: 'READING', read: 58, owned: 62, rating: 9.4, favorite: true, newChapters: 2, hoursAgo: 2 },
-  { id: 2, mediaId: 'anilist:900102', status: 'READING', read: 112, owned: 116, rating: 9.1, favorite: true, newChapters: 2, hoursAgo: 5 },
-  { id: 3, mediaId: 'anilist:900103', status: 'COMPLETED', read: 86, owned: 86, rating: 8.8, favorite: true, hoursAgo: 48 },
-  { id: 4, mediaId: 'anilist:900104', status: 'READING', read: 28, owned: 34, rating: 8.5, hoursAgo: 18 },
-  { id: 5, mediaId: 'anilist:900105', status: 'COMPLETED', read: 72, owned: 72, rating: 9.0, favorite: true, hoursAgo: 96 },
-  { id: 6, mediaId: 'anilist:900201', status: 'READING', read: 136, owned: 140, rating: 9.3, favorite: true, newChapters: 2, hoursAgo: 3 },
-  { id: 7, mediaId: 'anilist:900202', status: 'READING', read: 61, owned: 66, rating: 8.9, favorite: true, newChapters: 1, hoursAgo: 9 },
-  { id: 8, mediaId: 'anilist:900203', status: 'COMPLETED', read: 95, owned: 95, rating: 8.6, hoursAgo: 120 },
-  { id: 9, mediaId: 'anilist:900301', status: 'READING', read: 98, owned: 105, rating: 8.4, newChapters: 3, hoursAgo: 30 },
-  { id: 10, mediaId: 'local:comic-900401', status: 'READING', read: 20, owned: 24, rating: 8.9, favorite: true, hoursAgo: 14 },
-  { id: 11, mediaId: 'local:comic-900402', status: 'COMPLETED', read: 18, owned: 18, rating: 8.7, hoursAgo: 160 },
-  { id: 12, mediaId: 'anilist:900501', status: 'READING', read: 7, owned: 9, rating: 9.2, favorite: true, hoursAgo: 22 },
-  { id: 13, mediaId: 'anilist:900502', status: 'COMPLETED', read: 6, owned: 6, rating: 9.0, hoursAgo: 180 },
-  { id: 14, mediaId: 'local:novel-900601', status: 'COMPLETED', read: 1, owned: 1, rating: 9.1, favorite: true, hoursAgo: 210 },
-  { id: 15, mediaId: 'local:book-900651', status: 'READING', read: 0, owned: 1, rating: 8.5, hoursAgo: 72 },
-  { id: 16, mediaId: 'anilist:900701', status: 'READING', read: 19, owned: 22, rating: 9.5, favorite: true, hoursAgo: 1 },
-  { id: 17, mediaId: 'anilist:900702', status: 'READING', read: 8, owned: 10, rating: 8.8, hoursAgo: 12 },
-  { id: 18, mediaId: 'anilist:900703', status: 'COMPLETED', read: 12, owned: 12, rating: 8.7, favorite: true, hoursAgo: 80 },
-  { id: 19, mediaId: 'anilist:900704', status: 'COMPLETED', read: 24, owned: 24, rating: 9.1, favorite: true, hoursAgo: 140 },
-  { id: 20, mediaId: 'tmdb:tv-900801', status: 'READING', read: 14, owned: 16, rating: 9.2, favorite: true, hoursAgo: 4 },
-  { id: 21, mediaId: 'tmdb:movie-900901', status: 'COMPLETED', read: 1, owned: 1, rating: 8.9, favorite: true, hoursAgo: 64 },
-  { id: 22, mediaId: 'anilist:900951', status: 'COMPLETED', read: 1, owned: 1, rating: 9.4, favorite: true, hoursAgo: 36 },
-  { id: 23, mediaId: 'anilist:900106', status: 'PLANNING', read: null, owned: 0, rating: null, hoursAgo: 40 },
-  { id: 24, mediaId: 'tmdb:tv-900802', status: 'PAUSED', read: 4, owned: 8, rating: 8.2, hoursAgo: 110 },
+  {
+    id: 1,
+    mediaId: 'anilist:900101',
+    status: 'READING',
+    read: 58,
+    owned: 62,
+    rating: 9.4,
+    favorite: true,
+    newChapters: 2,
+    hoursAgo: 2,
+  },
+  {
+    id: 2,
+    mediaId: 'anilist:900102',
+    status: 'READING',
+    read: 112,
+    owned: 116,
+    rating: 9.1,
+    favorite: true,
+    newChapters: 2,
+    hoursAgo: 5,
+  },
+  {
+    id: 3,
+    mediaId: 'anilist:900103',
+    status: 'COMPLETED',
+    read: 86,
+    owned: 86,
+    rating: 8.8,
+    favorite: true,
+    hoursAgo: 48,
+  },
+  {
+    id: 4,
+    mediaId: 'anilist:900104',
+    status: 'READING',
+    read: 28,
+    owned: 34,
+    rating: 8.5,
+    hoursAgo: 18,
+  },
+  {
+    id: 5,
+    mediaId: 'anilist:900105',
+    status: 'COMPLETED',
+    read: 72,
+    owned: 72,
+    rating: 9.0,
+    favorite: true,
+    hoursAgo: 96,
+  },
+  {
+    id: 6,
+    mediaId: 'anilist:900201',
+    status: 'READING',
+    read: 136,
+    owned: 140,
+    rating: 9.3,
+    favorite: true,
+    newChapters: 2,
+    hoursAgo: 3,
+  },
+  {
+    id: 7,
+    mediaId: 'anilist:900202',
+    status: 'READING',
+    read: 61,
+    owned: 66,
+    rating: 8.9,
+    favorite: true,
+    newChapters: 1,
+    hoursAgo: 9,
+  },
+  {
+    id: 8,
+    mediaId: 'anilist:900203',
+    status: 'COMPLETED',
+    read: 95,
+    owned: 95,
+    rating: 8.6,
+    hoursAgo: 120,
+  },
+  {
+    id: 9,
+    mediaId: 'anilist:900301',
+    status: 'READING',
+    read: 98,
+    owned: 105,
+    rating: 8.4,
+    newChapters: 3,
+    hoursAgo: 30,
+  },
+  {
+    id: 10,
+    mediaId: 'local:comic-900401',
+    status: 'READING',
+    read: 20,
+    owned: 24,
+    rating: 8.9,
+    favorite: true,
+    hoursAgo: 14,
+  },
+  {
+    id: 11,
+    mediaId: 'local:comic-900402',
+    status: 'COMPLETED',
+    read: 18,
+    owned: 18,
+    rating: 8.7,
+    hoursAgo: 160,
+  },
+  {
+    id: 12,
+    mediaId: 'anilist:900501',
+    status: 'READING',
+    read: 7,
+    owned: 9,
+    rating: 9.2,
+    favorite: true,
+    hoursAgo: 22,
+  },
+  {
+    id: 13,
+    mediaId: 'anilist:900502',
+    status: 'COMPLETED',
+    read: 6,
+    owned: 6,
+    rating: 9.0,
+    hoursAgo: 180,
+  },
+  {
+    id: 14,
+    mediaId: 'local:novel-900601',
+    status: 'COMPLETED',
+    read: 1,
+    owned: 1,
+    rating: 9.1,
+    favorite: true,
+    hoursAgo: 210,
+  },
+  {
+    id: 15,
+    mediaId: 'local:book-900651',
+    status: 'READING',
+    read: 0,
+    owned: 1,
+    rating: 8.5,
+    hoursAgo: 72,
+  },
+  {
+    id: 16,
+    mediaId: 'anilist:900701',
+    status: 'READING',
+    read: 19,
+    owned: 22,
+    rating: 9.5,
+    favorite: true,
+    hoursAgo: 1,
+  },
+  {
+    id: 17,
+    mediaId: 'anilist:900702',
+    status: 'READING',
+    read: 8,
+    owned: 10,
+    rating: 8.8,
+    hoursAgo: 12,
+  },
+  {
+    id: 18,
+    mediaId: 'anilist:900703',
+    status: 'COMPLETED',
+    read: 12,
+    owned: 12,
+    rating: 8.7,
+    favorite: true,
+    hoursAgo: 80,
+  },
+  {
+    id: 19,
+    mediaId: 'anilist:900704',
+    status: 'COMPLETED',
+    read: 24,
+    owned: 24,
+    rating: 9.1,
+    favorite: true,
+    hoursAgo: 140,
+  },
+  {
+    id: 20,
+    mediaId: 'tmdb:tv-900801',
+    status: 'READING',
+    read: 14,
+    owned: 16,
+    rating: 9.2,
+    favorite: true,
+    hoursAgo: 4,
+  },
+  {
+    id: 21,
+    mediaId: 'tmdb:movie-900901',
+    status: 'COMPLETED',
+    read: 1,
+    owned: 1,
+    rating: 8.9,
+    favorite: true,
+    hoursAgo: 64,
+  },
+  {
+    id: 22,
+    mediaId: 'anilist:900951',
+    status: 'COMPLETED',
+    read: 1,
+    owned: 1,
+    rating: 9.4,
+    favorite: true,
+    hoursAgo: 36,
+  },
+  {
+    id: 23,
+    mediaId: 'anilist:900106',
+    status: 'PLANNING',
+    read: null,
+    owned: 0,
+    rating: null,
+    hoursAgo: 40,
+  },
+  {
+    id: 24,
+    mediaId: 'tmdb:tv-900802',
+    status: 'PAUSED',
+    read: 4,
+    owned: 8,
+    rating: 8.2,
+    hoursAgo: 110,
+  },
 ];
 
 export function createInitialTracked(): TrackedMedia[] {
@@ -1122,7 +1340,11 @@ export function createInitialTracked(): TrackedMedia[] {
       kavitaSeriesId: !isVideo && spec.owned > 0 ? 100 + spec.id : null,
       inKavita: !isVideo && spec.owned > 0,
       jellyfinOwned: isVideo ? spec.owned : undefined,
-      airedEpisodes: isVideo ? (media.status === 'RELEASING' && media.episodes && media.episodes > 2 ? media.episodes - 2 : media.episodes) : undefined,
+      airedEpisodes: isVideo
+        ? media.status === 'RELEASING' && media.episodes && media.episodes > 2
+          ? media.episodes - 2
+          : media.episodes
+        : undefined,
       autoDownload: false,
       createdAt: new Date(now - (spec.hoursAgo + 240) * 3_600_000).toISOString(),
       media: { ...media, trackedId: spec.id },
@@ -1178,7 +1400,7 @@ export function createInitialTracked(): TrackedMedia[] {
       identity: 'catalog',
       coverFallbacks: [],
       kavitaCoverSync: true,
-      kavitaCover: { state: !isVideo && spec.owned > 0 ? 'synced' : 'none', error: null },
+      kavitaCover: { state: 'none', error: null },
       backdrop: 'auto',
       sourceMatch: media.type === 'MANGA' ? 'linked' : 'linked',
     };
@@ -1223,12 +1445,28 @@ export function createInitialContinue(tracked: TrackedMedia[]): ContinueItem[] {
   return [
     pick('anilist:900701', 'watch', 'S2 · Ep. 8', '/title/anilist/900701', 0.64, 1, 'resume'),
     pick('anilist:900101', 'read', 'ch:59', '/read/1059?media=anilist%3A900101', 0.66, 2, 'resume'),
-    pick('anilist:900201', 'read', 'ch:137', '/read/7036?media=anilist%3A900201', 0.35, 3, 'resume'),
+    pick(
+      'anilist:900201',
+      'read',
+      'ch:137',
+      '/read/7036?media=anilist%3A900201',
+      0.35,
+      3,
+      'resume',
+    ),
     pick('tmdb:tv-900801', 'watch', 'S2 · Ep. 6', '/title/tmdb/tv-900801', 0.48, 4, 'resume'),
     pick('anilist:900102', 'read', 'ch:114', '/read/2036?media=anilist%3A900102', null, 5, 'next'),
     pick('anilist:900202', 'read', 'ch:63', '/read/8036?media=anilist%3A900202', null, 9, 'next'),
     pick('anilist:900702', 'watch', 'ep:10', '/title/anilist/900702', null, 12, 'next'),
-    pick('local:comic-900401', 'read', 'ch:21', '/read/13021?media=local%3Acomic-900401', 0.55, 14, 'resume'),
+    pick(
+      'local:comic-900401',
+      'read',
+      'ch:21',
+      '/read/13021?media=local%3Acomic-900401',
+      0.55,
+      14,
+      'resume',
+    ),
   ];
 }
 
@@ -1386,6 +1624,7 @@ export function createInitialSettings(): PublicSettings {
       LIGHT_NOVEL: { libraryId: 3, folder: '/library/demo/LightNovels' },
     },
     autoImportKavita: true,
+    kavitaCovers: false,
     metronUsername: '',
     mediaRoot: '/library/demo',
     adultContent: false,
@@ -1825,7 +2064,10 @@ export const DEMO_GENRES = [
 export const DEMO_TAG_GROUPS = [
   { category: 'demographic', names: ['Seinen', 'Shounen'] },
   { category: 'setting', names: ['Maritime', 'Space', 'Arctic', 'Railways', 'Libraries'] },
-  { category: 'other', names: ['Atmospheric', 'Cartography', 'Ensemble Cast', 'Full Color', 'Craftsmanship'] },
+  {
+    category: 'other',
+    names: ['Atmospheric', 'Cartography', 'Ensemble Cast', 'Full Color', 'Craftsmanship'],
+  },
 ];
 
 export const ALL_DEMO_KINDS: readonly Kind[] = KIND_IDS;

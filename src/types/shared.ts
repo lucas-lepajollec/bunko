@@ -841,6 +841,11 @@ export interface Settings {
   libraryTargets: LibraryTargets;
   /** Follow every Kavita series automatically (matched to the catalog when possible). Default true. */
   autoImportKavita: boolean;
+  /**
+   * Replace the linked series' covers in Kavita with Bunko's (each work can opt out). Default false:
+   * Kavita's own covers are never touched unless the account asks for it.
+   */
+  kavitaCovers: boolean;
   /** Shared optional catalog credentials, managed by admins; empty = unused or keyless mode. */
   googleBooksApiKey: string;
   /** TMDB API key (v3) or read access token (v4): series and films. Shared by the admin. */

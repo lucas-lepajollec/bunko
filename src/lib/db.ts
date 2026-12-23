@@ -1001,7 +1001,7 @@ function snapshotTracked(id?: number) {
           ? { stashLink: integrationLinksOf.get(id)!.stash as string }
           : {}),
         kavitaCover:
-          !r.kavita_cover_sync || !kavita || !coverUrl
+          !settings.kavitaCovers || !r.kavita_cover_sync || !kavita || !coverUrl
             ? { state: 'none', error: null }
             : (() => {
                 const status = coverStatuses.get(id);

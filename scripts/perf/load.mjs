@@ -2,7 +2,8 @@
 /**
  * Load benchmark against a running production build with an EMPTY data directory:
  *   BUNKO_DATA_DIR=/tmp/bunko-perf node node_modules/next/dist/bin/next start -p 2630 &
- *   node scripts/perf/load.mjs --url http://127.0.0.1:2630 --works 5000 --pid <server pid>
+ *   node scripts/perf/load.mjs --url http://127.0.0.1:2630 --works 5000 --pid <server pid> \
+ *     --code "$(cat /tmp/bunko-perf/setup.code)"
  * Creates an admin, adds N mixed works through the API, then measures endpoint latency and
  * size, and the server's idle CPU (Linux /proc). Compares with scripts/perf/budgets.json and
  * exits non-zero when a budget is exceeded. Prints aggregates only (no data, no secrets).
@@ -26,7 +27,7 @@ const password = 'perf-password-12345';
 await fetch(`${base}/api/auth/setup`, {
   method: 'POST',
   headers: h,
-  body: JSON.stringify({ username: 'perfadmin', password }),
+  body: JSON.stringify({ username: 'perfadmin', password, setupCode: args.code }),
 });
 const login = await fetch(`${base}/api/auth`, {
   method: 'POST',

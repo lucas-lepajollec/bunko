@@ -41,7 +41,8 @@ const en: Dictionary = {
   'video.language': 'Playback language',
   'video.subLabel': 'Subtitles',
   'video.audioLabel': 'Audio',
-  'video.byKindHint': 'Choose the preferred version and language for each type. If unavailable, Bunko tries the next compatible source.',
+  'video.byKindHint':
+    'Choose the preferred version and language for each type. If unavailable, Bunko tries the next compatible source.',
   'error.DEMO_READ_ONLY': 'This action is disabled in the public demo.',
   'demo.chip': 'Demo',
   'demo.public': 'Public demo',
@@ -1026,9 +1027,12 @@ const en: Dictionary = {
   'error.ALREADY_SET_UP': 'An account already exists. Sign in instead.',
   'login.signIn': 'Sign in',
   'home.featured': 'Featured',
+  'kavita.covers': 'Replace Kavita’s covers with Bunko’s',
+  'kavita.coversTip':
+    'Off: Kavita keeps its own covers. On: the cover of each linked work is sent to Kavita and locked there, replacing the current one; a work can opt out in its settings.',
   'kavita.autoImport': 'Follow every Kavita series automatically',
   'kavita.autoImportTip':
-    'Your library mirrors Kavita: each series is matched to the catalog when possible (cover written into its folder), otherwise kept as an off-catalog entry.',
+    'Your library mirrors Kavita: each series is matched to the catalog when possible, otherwise kept as an off-catalog entry.',
   'kavita.targetsHint2':
     'Where each format is downloaded. Bunko detects which Kavita folders it can reach through the mounted folder.',
   'kavita.noUsableFolder2':
@@ -1587,8 +1591,7 @@ const en: Dictionary = {
     'Written to recovery.code in Bunko’s data folder when the account was reset.',
   'error.RECOVERY_CODE_INVALID': 'This recovery code is not valid.',
   'auth.setupCode': 'Setup code',
-  'auth.setupCodeHint':
-    'Shown in Bunko’s startup logs and saved in setup.code in the data folder.',
+  'auth.setupCodeHint': 'Shown in Bunko’s startup logs and saved in setup.code in the data folder.',
   'error.SETUP_CODE_INVALID': 'This setup code is not valid.',
   'catalog.anyGenre': 'All genres',
   'catalog.tags': 'Tags',
@@ -2220,7 +2223,8 @@ const fr: Dictionary = {
   'video.language': 'Langue de lecture',
   'video.subLabel': 'Sous-titres',
   'video.audioLabel': 'Audio',
-  'video.byKindHint': 'Choisis la version et la langue préférées pour chaque type. Si elles sont indisponibles, Bunko essaie la prochaine source compatible.',
+  'video.byKindHint':
+    'Choisis la version et la langue préférées pour chaque type. Si elles sont indisponibles, Bunko essaie la prochaine source compatible.',
   'error.DEMO_READ_ONLY': 'Cette action est désactivée dans la démo publique.',
   'demo.chip': 'Démo',
   'demo.public': 'Démo publique',
@@ -3191,7 +3195,8 @@ const fr: Dictionary = {
     'Ce compte administre cette installation. Seul le premier visiteur peut le créer.',
   'auth.username': 'Nom d’utilisateur',
   'auth.password': 'Mot de passe',
-  'auth.usernameRule': 'Utilise entre 3 et 40 caractères parmi A–Z, a–z, 0–9, le point, le tiret bas et le trait d’union.',
+  'auth.usernameRule':
+    'Utilise entre 3 et 40 caractères parmi A–Z, a–z, 0–9, le point, le tiret bas et le trait d’union.',
   'auth.passwordRule': 'Utilise entre 10 et 200 caractères.',
   'auth.confirm': 'Confirme le mot de passe',
   'auth.mismatch': 'Les mots de passe ne correspondent pas.',
@@ -3210,9 +3215,12 @@ const fr: Dictionary = {
   'error.ALREADY_SET_UP': 'Un compte existe déjà. Connecte-toi plutôt.',
   'login.signIn': 'Se connecter',
   'home.featured': 'À la une',
+  'kavita.covers': 'Remplacer les couvertures de Kavita par celles de Bunko',
+  'kavita.coversTip':
+    'Désactivé : Kavita garde ses propres couvertures. Activé : la couverture de chaque œuvre liée est envoyée à Kavita et verrouillée, à la place de l’actuelle ; une œuvre peut être exclue dans ses réglages.',
   'kavita.autoImport': 'Suivre automatiquement toutes les séries de Kavita',
   'kavita.autoImportTip':
-    'Ta bibliothèque reflète Kavita : chaque série est associée au catalogue quand c’est possible (couverture écrite dans son dossier), sinon gardée comme entrée hors catalogue.',
+    'Ta bibliothèque reflète Kavita : chaque série est associée au catalogue quand c’est possible, sinon gardée comme entrée hors catalogue.',
   'kavita.targetsHint2':
     'Où chaque format est téléchargé. Bunko détecte les dossiers Kavita qu’il peut atteindre via le dossier monté.',
   'kavita.noUsableFolder2':
@@ -4418,7 +4426,8 @@ const es: Dictionary = {
   'video.language': 'Idioma de reproducción',
   'video.subLabel': 'Subtítulos',
   'video.audioLabel': 'Audio',
-  'video.byKindHint': 'Elige la versión y el idioma para cada tipo. Si no están disponibles, Bunko prueba la siguiente fuente compatible.',
+  'video.byKindHint':
+    'Elige la versión y el idioma para cada tipo. Si no están disponibles, Bunko prueba la siguiente fuente compatible.',
   'error.DEMO_READ_ONLY': 'Esta acción está desactivada en la demo pública.',
   'demo.chip': 'Demo',
   'demo.public': 'Demo pública',
@@ -5405,9 +5414,12 @@ const es: Dictionary = {
   'error.ALREADY_SET_UP': 'Ya existe una cuenta. Inicia sesión.',
   'login.signIn': 'Entrar',
   'home.featured': 'Destacados',
+  'kavita.covers': 'Reemplazar las portadas de Kavita por las de Bunko',
+  'kavita.coversTip':
+    'Desactivado: Kavita conserva sus portadas. Activado: la portada de cada obra vinculada se envía a Kavita y se bloquea, en lugar de la actual; una obra puede excluirse en sus ajustes.',
   'kavita.autoImport': 'Seguir automáticamente todas las series de Kavita',
   'kavita.autoImportTip':
-    'Tu biblioteca refleja Kavita: cada serie se asocia al catálogo cuando es posible (portada escrita en su carpeta) o se conserva fuera de catálogo.',
+    'Tu biblioteca refleja Kavita: cada serie se asocia al catálogo cuando es posible o se conserva fuera de catálogo.',
   'kavita.targetsHint2':
     'Dónde se descarga cada formato. Bunko detecta las carpetas de Kavita que puede alcanzar a través de la carpeta montada.',
   'kavita.noUsableFolder2':
@@ -6607,7 +6619,8 @@ const de: Dictionary = {
   'video.language': 'Wiedergabesprache',
   'video.subLabel': 'Untertitel',
   'video.audioLabel': 'Ton',
-  'video.byKindHint': 'Wähle für jeden Typ die bevorzugte Fassung und Sprache. Sind sie nicht verfügbar, versucht Bunko die nächste kompatible Quelle.',
+  'video.byKindHint':
+    'Wähle für jeden Typ die bevorzugte Fassung und Sprache. Sind sie nicht verfügbar, versucht Bunko die nächste kompatible Quelle.',
   'error.DEMO_READ_ONLY': 'Diese Aktion ist in der öffentlichen Demo deaktiviert.',
   'demo.chip': 'Demo',
   'demo.public': 'Öffentliche Demo',
@@ -7580,7 +7593,8 @@ const de: Dictionary = {
     'Dieses Konto verwaltet diese Installation. Nur der erste Besucher kann es anlegen.',
   'auth.username': 'Benutzername',
   'auth.password': 'Passwort',
-  'auth.usernameRule': 'Verwende 3 bis 40 Zeichen aus A–Z, a–z, 0–9, Punkt, Unterstrich oder Bindestrich.',
+  'auth.usernameRule':
+    'Verwende 3 bis 40 Zeichen aus A–Z, a–z, 0–9, Punkt, Unterstrich oder Bindestrich.',
   'auth.passwordRule': 'Verwende 10 bis 200 Zeichen.',
   'auth.confirm': 'Passwort bestätigen',
   'auth.mismatch': 'Die Passwörter stimmen nicht überein.',
@@ -7599,9 +7613,12 @@ const de: Dictionary = {
   'error.ALREADY_SET_UP': 'Es gibt bereits ein Konto. Melde dich an.',
   'login.signIn': 'Anmelden',
   'home.featured': 'Im Fokus',
+  'kavita.covers': 'Kavita-Cover durch die von Bunko ersetzen',
+  'kavita.coversTip':
+    'Aus: Kavita behält seine eigenen Cover. An: Das Cover jedes verknüpften Werks wird an Kavita gesendet und dort gesperrt und ersetzt das bisherige; einzelne Werke lassen sich in ihren Einstellungen ausnehmen.',
   'kavita.autoImport': 'Alle Kavita-Serien automatisch verfolgen',
   'kavita.autoImportTip':
-    'Deine Bibliothek spiegelt Kavita: Jede Serie wird wenn möglich dem Katalog zugeordnet (Cover in ihren Ordner geschrieben), sonst als Eintrag ohne Katalog behalten.',
+    'Deine Bibliothek spiegelt Kavita: Jede Serie wird wenn möglich dem Katalog zugeordnet, sonst als Eintrag ohne Katalog behalten.',
   'kavita.targetsHint2':
     'Wohin jedes Format geladen wird. Bunko erkennt, welche Kavita-Ordner es über den eingebundenen Ordner erreicht.',
   'kavita.noUsableFolder2':
@@ -8808,7 +8825,8 @@ const it: Dictionary = {
   'video.language': 'Lingua di riproduzione',
   'video.subLabel': 'Sottotitoli',
   'video.audioLabel': 'Audio',
-  'video.byKindHint': 'Scegli la versione e la lingua preferite per ogni tipo. Se non sono disponibili, Bunko prova la fonte compatibile successiva.',
+  'video.byKindHint':
+    'Scegli la versione e la lingua preferite per ogni tipo. Se non sono disponibili, Bunko prova la fonte compatibile successiva.',
   'error.DEMO_READ_ONLY': 'Questa azione è disattivata nella demo pubblica.',
   'demo.chip': 'Demo',
   'demo.public': 'Demo pubblica',
@@ -9779,7 +9797,8 @@ const it: Dictionary = {
     'Questo account amministra l’installazione. Solo il primo visitatore può crearlo.',
   'auth.username': 'Nome utente',
   'auth.password': 'Password',
-  'auth.usernameRule': 'Usa da 3 a 40 caratteri tra A–Z, a–z, 0–9, punto, trattino basso o trattino.',
+  'auth.usernameRule':
+    'Usa da 3 a 40 caratteri tra A–Z, a–z, 0–9, punto, trattino basso o trattino.',
   'auth.passwordRule': 'Usa da 10 a 200 caratteri.',
   'auth.confirm': 'Conferma password',
   'auth.mismatch': 'Le password non coincidono.',
@@ -9798,9 +9817,12 @@ const it: Dictionary = {
   'error.ALREADY_SET_UP': 'Esiste già un account. Accedi.',
   'login.signIn': 'Accedi',
   'home.featured': 'In evidenza',
+  'kavita.covers': 'Sostituisci le copertine di Kavita con quelle di Bunko',
+  'kavita.coversTip':
+    'Disattivato: Kavita mantiene le sue copertine. Attivato: la copertina di ogni opera collegata viene inviata a Kavita e bloccata, al posto di quella attuale; un’opera può essere esclusa nelle sue impostazioni.',
   'kavita.autoImport': 'Segui automaticamente tutte le serie di Kavita',
   'kavita.autoImportTip':
-    'La tua libreria rispecchia Kavita: ogni serie viene associata al catalogo quando possibile (copertina scritta nella cartella), altrimenti tenuta fuori catalogo.',
+    'La tua libreria rispecchia Kavita: ogni serie viene associata al catalogo quando possibile, altrimenti tenuta fuori catalogo.',
   'kavita.targetsHint2':
     'Dove viene scaricato ogni formato. Bunko rileva le cartelle di Kavita raggiungibili tramite la cartella montata.',
   'kavita.noUsableFolder2':

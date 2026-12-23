@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer, type Server } from 'node:http';
@@ -288,6 +288,7 @@ beforeEach(() => {
     kavitaUrl: base,
     kavitaApiKey: '',
     autoImportKavita: false,
+    kavitaCovers: true,
   });
   setSourcePreferences({ enabledSourceIds: [], languages: ['fr'] });
   vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
@@ -739,6 +740,80 @@ it('does not replace an explicit cover while refreshing source metadata', async 
     coverChoice: { origin: 'catalog', id: 'anilist:1' },
     coverUrl: stableCover(),
   });
+});
+it('never touches Kavita covers until the account asks for it', async () => {
+  db().prepare("DELETE FROM settings WHERE key='kavitaCovers'").run();
+  const folder = path.join(tenantLibraryRoot, 'Mangas', 'Owned Work');
+  expect(getSettings().kavitaCovers).toBe(false);
+  indexSeries();
+  updateSettings({ kavitaApiKey: 'synthetic' });
+  const t = track({ media: catalog(), kavitaSeriesId: 77 });
+  await syncTrackedCovers();
+  await syncTrackedCover(t.id, undefined, true);
+  const { ensureKavitaCover } = await import('@/lib/kavita-cover');
+  const { indexedSeriesById } = await import('@/lib/kavita-index');
+  await ensureKavitaCover(indexedSeriesById(77)!, catalog());
+  expect(uploaded).toHaveLength(0);
+  expect(existsSync(path.join(folder, 'cover.jpg'))).toBe(false);
+  // Bunko still shows its own cover, and says nothing about Kavita's.
+  expect(listTracked()[0]).toMatchObject({
+    coverUrl: stableCover(),
+    kavitaCover: { state: 'none', error: null },
+  });
+  updateSettings({ kavitaCovers: true });
+  await syncTrackedCovers();
+  expect(uploaded).toHaveLength(1);
+  expect(listTracked()[0].kavitaCover.state).toBe('synced');
+});
+it('waits longer after each cover Kavita refuses, without touching the library meanwhile', async () => {
+  indexSeries();
+  updateSettings({ kavitaApiKey: 'synthetic' });
+  const t = track({ media: catalog(), kavitaSeriesId: 77 });
+  const intercepted = globalThis.fetch;
+  let refuse = true;
+  let attempts = 0;
+  vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).endsWith('/api/Upload/series')) {
+      attempts++;
+      if (refuse) return new Response('', { status: 500 });
+    }
+    return intercepted(url, init);
+  });
+  const key = `tracked_cover_checked:${t.id}`;
+  const checked = () =>
+    JSON.parse(
+      (db().prepare('SELECT value FROM worker_state WHERE key=?').get(key) as { value: string })
+        .value,
+    ) as { at: number; tries: number };
+  const elapse = (ms: number) =>
+    db()
+      .prepare("UPDATE worker_state SET value=json_set(value,'$.at',?) WHERE key=?")
+      .run(Date.now() - ms, key);
+  await syncTrackedCovers();
+  await syncTrackedCovers(); // The first failure changed the key's cover: settled from here on.
+  expect(listTracked()[0].kavitaCover.state).toBe('failed');
+  const settled = attempts;
+  await syncTrackedCovers();
+  expect(attempts).toBe(settled); // Not due yet, even in a full sweep.
+  const tries = checked().tries;
+  const version = () =>
+    (
+      db().prepare("SELECT version FROM write_versions WHERE domain='library'").get() as {
+        version: number;
+      }
+    ).version;
+  const before = version();
+  elapse(86_400_000);
+  await syncTrackedCovers();
+  expect(attempts).toBe(settled + 1);
+  expect(checked().tries).toBe(tries + 1);
+  expect(version()).toBe(before); // The same failure again rebuilds nothing.
+  refuse = false;
+  elapse(86_400_000);
+  await syncTrackedCovers();
+  expect(listTracked()[0].kavitaCover).toEqual({ state: 'synced', error: null });
+  expect(checked().tries).toBe(0);
+  expect(uploaded.at(-1)!.url).toBe(Buffer.from(imageBytes).toString('base64'));
 });
 it('continues with older unchecked covers after a background cover budget is interrupted', async () => {
   indexSeries();
