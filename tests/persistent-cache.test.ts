@@ -97,6 +97,7 @@ beforeEach(() => {
     kavitaUrl: 'http://kavita.invalid',
     kavitaApiKey: 'synthetic-key',
     autoImportKavita: false,
+    kavitaCovers: true,
   });
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);

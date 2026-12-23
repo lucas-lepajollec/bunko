@@ -2,6 +2,7 @@ import { storedCoverFileExists } from './stored-covers';
 import { storedCover, storeCover, readStoredCover } from './stored-covers';
 import type { CoverOption, TrackedMedia, UnifiedMedia } from '@/types/shared';
 import { statement, getTracked, listTracked, writeVersion } from './db';
+import { getSettings } from './settings';
 import { tenantState } from './tenant-context';
 import { matchKavita } from './kavita-index';
 import { jellyfinIndex, jellyfinPresence } from './jellyfin';
@@ -131,7 +132,10 @@ export async function syncTrackedCover(
   return resolutionGate(async () => {
     const t = getTracked(id);
     if (!t) return;
-    const series = matchKavita(storedMedia(id), t.kavitaSeriesId);
+    // No series to send to unless the account chose to put its covers in Kavita.
+    const series = getSettings().kavitaCovers
+      ? matchKavita(storedMedia(id), t.kavitaSeriesId)
+      : null;
     const context = coverContext(t.media.id, t.identity, t.coverChoice);
     const current = () => {
       const entry = getTracked(id);

@@ -141,6 +141,7 @@ function serverSettings(): Settings {
     kavitaLibraryPath: '/library',
     libraryTargets: {},
     autoImportKavita: true,
+    kavitaCovers: false,
     adultContent: false,
     adultMode: false,
     hideNsfwSources: true,

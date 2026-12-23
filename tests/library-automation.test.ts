@@ -173,6 +173,7 @@ beforeEach(() => {
     suwayomiUrl: base,
     kavitaUrl: base,
     kavitaApiKey: 'synthetic-key',
+    kavitaCovers: true,
     progressSource: 'kavita',
   });
   vi.stubGlobal('fetch', (url: string | URL | Request, init?: RequestInit) => {

@@ -19,10 +19,12 @@ import { AppError } from './errors';
 import { invalidateKavitaImage, type CachedImage } from './image-cache';
 const limit = 15 * 1024 * 1024;
 /**
+ * Kavita's covers are only touched when the account chose it, and never for a work that opted out.
  * Only the works that turned the sync off are looked at (usually none): reading the whole library
  * here rebuilt it several times per cover, after every write of a sweep.
  */
 function coverSyncAllowed(seriesId: number) {
+  if (!getSettings().kavitaCovers) return false;
   const off = statement('SELECT id FROM tracked_media WHERE kavita_cover_sync=0').all() as {
     id: number;
   }[];

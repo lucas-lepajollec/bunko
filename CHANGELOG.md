@@ -19,6 +19,8 @@
 
 ### Fixed
 
+- Kavita covers are no longer replaced unless asked for: **Settings → Kavita → Replace Kavita’s
+  covers with Bunko’s**, off by default. A work can still opt out on its own.
 - Kavita covers: the cover chosen in Bunko never reached Kavita, which rejects the format it was
   sent in (older versions answered "OK" without storing it). Covers now arrive. One that Kavita
   refuses is retried after a growing wait (5 minutes up to a day) instead of every few minutes
