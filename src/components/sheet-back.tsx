@@ -1,28 +1,30 @@
 'use client';
 import { ArrowLeft } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useI18n } from '@/i18n/I18nProvider';
 import {
   loadOrigins,
+  placeOf,
   recordMove,
   saveOrigins,
-  sheetOf,
   skipNextMove,
+  stepsBack,
   takePending,
 } from '@/lib/client/sheet-origin';
 import { RESTORE_SCROLL_EVENT } from './scroll-memory';
 
-/** Remembers, for each work sheet, the page it was opened from (see `sheet-origin`). */
+/** Remembers, for each work sheet and source, the page it was opened from (see `sheet-origin`). */
 export function SheetTrail() {
   const pathname = usePathname();
   const search = useSearchParams().toString();
   const previous = useRef<string | null>(null);
-  const traversed = useRef(false);
+  /** Address a browser back/forward is going to. */
+  const traversed = useRef<string | null>(null);
   useEffect(() => {
     // Browser back/forward: the page is already in the history, its origin stays as it was.
     const onPop = () => {
-      traversed.current = true;
+      traversed.current = window.location.pathname;
     };
     window.addEventListener('popstate', onPop, { capture: true });
     return () => window.removeEventListener('popstate', onPop, { capture: true });
@@ -32,11 +34,10 @@ export function SheetTrail() {
     const pending = takePending();
     const from = previous.current;
     previous.current = here;
-    if (traversed.current) {
-      traversed.current = false;
-      return;
-    }
-    const sheet = sheetOf(here);
+    const back = traversed.current === pathname;
+    traversed.current = null;
+    if (back) return;
+    const sheet = placeOf(here);
     if (pending?.carryFrom && sheet) {
       // A redirect between sheets of one work keeps where the work was opened from.
       const origins = loadOrigins();
@@ -53,20 +54,44 @@ export function SheetTrail() {
 }
 
 /**
- * Leaves the work: back to the page the sheet was opened from, at its scroll position, even after
- * reading chapters in between; home when the sheet was opened directly (shared link, PWA).
+ * Leaves a work or a source: back to the page it was opened from, at its scroll position, even
+ * after reading chapters or looking at works in between; `fallback` when it was opened directly
+ * (shared link, PWA).
  */
-export function SheetBackButton() {
-  const { t } = useI18n();
+export function useLeave(fallback: string) {
   const router = useRouter();
   const pathname = usePathname();
-  const leave = () => {
-    const origin = loadOrigins()[sheetOf(pathname) ?? ''];
-    if (!origin && window.history.length > 1) return router.back();
+  return useCallback(() => {
+    const origin = loadOrigins()[placeOf(pathname) ?? ''];
+    if (origin) {
+      const nav = (
+        window as {
+          navigation?: {
+            entries?: () => { url: string | null }[];
+            currentEntry?: { index: number };
+          };
+        }
+      ).navigation;
+      const steps =
+        nav?.entries && nav.currentEntry
+          ? stepsBack(
+              nav.entries().map((e) => e.url),
+              nav.currentEntry.index,
+              origin,
+            )
+          : null;
+      if (steps !== null) return window.history.go(steps);
+      window.dispatchEvent(new Event(RESTORE_SCROLL_EVENT));
+    }
     skipNextMove();
-    if (origin) window.dispatchEvent(new Event(RESTORE_SCROLL_EVENT));
-    router.push(origin ?? '/');
-  };
+    // Next.js would scroll the page to its top after the position is restored.
+    router.push(origin ?? fallback, { scroll: !origin });
+  }, [pathname, router, fallback]);
+}
+
+export function SheetBackButton() {
+  const { t } = useI18n();
+  const leave = useLeave('/');
   return (
     <button
       type="button"

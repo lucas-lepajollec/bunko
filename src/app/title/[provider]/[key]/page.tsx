@@ -87,7 +87,8 @@ export default function TitlePage() {
   }, [otherSeason, router, focus]);
   if (detail.error && !detail.data)
     return (
-      <main className="mx-auto max-w-[1760px] px-4 pt-24 md:px-10 md:pt-32">
+      <main className="relative mx-auto max-w-[1760px] px-4 pt-[120px] md:px-10 md:pt-[160px]">
+        <SheetBackButton />
         <Empty title={t('title.unavailable')}>
           <ErrorNote error={detail.error} />
         </Empty>
@@ -96,7 +97,8 @@ export default function TitlePage() {
   // While moving to the whole work, never flash the season's own sheet.
   if (!detail.data || otherSeason)
     return (
-      <main className="mx-auto flex max-w-[1760px] flex-col gap-4 px-4 pt-[300px] md:flex-row md:items-end md:gap-12 md:px-10 md:pt-[220px]">
+      <main className="relative mx-auto flex max-w-[1760px] flex-col gap-4 px-4 pt-[300px] md:flex-row md:items-end md:gap-12 md:px-10 md:pt-[220px]">
+        <SheetBackButton />
         <Skeleton className="aspect-[2/3] w-28 md:w-[250px]" />
         <div className="flex flex-1 flex-col gap-4">
           <Skeleton className="h-3 w-56" />

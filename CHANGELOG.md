@@ -10,12 +10,22 @@
 - Work sheets: a Back button at the top returns to the page the sheet was opened from, even
   after reading chapters in between, at its scroll position; home when the sheet was opened
   directly (shared link, installed app).
+- Source pages: a Back button, and the mode, search, filters, loaded pages and scroll position are
+  kept when coming back from a work (mode, search and filters also on reload). On phones a compact
+  bar (back, Popular/Latest, Filters) follows the results; on desktop the filters stay in view.
 - Source browsing on phones: search, Popular/Latest and a Filters button with the number of
   filters in use fit on two rows; the extension's filters open in a sheet. Long filter groups
   (genres…) fold on every screen and show how many are picked.
 
 ### Fixed
 
+- Kavita covers: the cover chosen in Bunko never reached Kavita, which rejects the format it was
+  sent in (older versions answered "OK" without storing it). Covers now arrive. One that Kavita
+  refuses is retried after a growing wait (5 minutes up to a day) instead of every few minutes
+  forever, and a repeated failure no longer rebuilds the library and refreshes every open page.
+- Work sheets: Back restores the scroll position in every browser, no longer leaves the work in the
+  way of the phone's own back gesture, and is there while a sheet loads or when it cannot open.
+- `perf:load` works again with the first-start setup code (`--code`).
 - Video streams: proxied HLS segments (`/proxy/hls/segment.*`) are relayed as media bytes
   instead of being read as playlists, so HLS streams from Bunko Stream play again.
 - Improve automatic playback when extension streams arrive late, keep long titles within
@@ -23,6 +33,7 @@
 
 ### Security
 
+- Updated `semver` (in the image) and the build tools `vite`, `cross-spawn` and `minimatch`.
 - The image picks up Debian's fixed `login`/`passwd` (shadow-utils, CVE-2026-150246).
 - Book pages: script removal now repeats until nothing changes and catches closing tags with
   attributes, so a crafted EPUB cannot rebuild a `<script>` from the leftovers. The book CSP

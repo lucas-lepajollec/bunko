@@ -1,30 +1,32 @@
 'use client';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { WorkMarks } from '@/components/work-marks';
 import { SourcesUniverseGate } from '@/components/universe-sources';
 import { ManagedImage } from '@/components/managed-image';
 import { Select } from '@/components/select';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useParams, useSearchParams } from 'next/navigation';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWRInfinite from 'swr/infinite';
-import type {
-  BrowsePage,
-  BrowseRequest,
-  FilterChange,
-  SourceFilter,
-  SourceInfo,
-} from '@/types/shared';
+import type { BrowsePage, BrowseRequest, SourceFilter, SourceInfo } from '@/types/shared';
 import { send, useApi } from '@/lib/client/api';
+import {
+  changesFrom,
+  filterKey as keyOf,
+  readSourceView,
+  valuesFrom,
+  writeSourceView,
+  type FilterValues as Values,
+  type SourceView,
+} from '@/lib/client/source-browse';
 import { useI18n } from '@/i18n/I18nProvider';
 import { Page, SearchIcon } from '@/components/shell';
 import { SuwayomiNotice } from '@/components/service';
+import { useLeave } from '@/components/sheet-back';
 import { Cover, Dot, Empty, ErrorNote, PosterSkeletons, cx, smallButton } from '@/components/ui';
 
 type Mode = BrowseRequest['mode'];
-type Values = Record<string, unknown>;
-const keyOf = (path: number[]) => path.join('.');
 
 export default function SourcePage() {
   return (
@@ -40,18 +42,35 @@ function SourcePageContent() {
   const sources = useApi<SourceInfo[]>('/api/sources');
   const filters = useApi<SourceFilter[]>(`/api/sources/${id}/filters`);
   const source = sources.data?.find((s) => s.id === id);
-  const [mode, setMode] = useState<Mode>('POPULAR');
-  const [query, setQuery] = useState('');
-  const [applied, setApplied] = useState<{ query: string; changes: FilterChange[] }>({
-    query: '',
-    changes: [],
-  });
-  const [values, setValues] = useState<Values>({});
+  // Mode, search and applied filters live in the address: coming back from a work finds the
+  // results (and the scroll position) as they were left.
+  const params = useSearchParams();
+  const view = useMemo(() => readSourceView(params), [params]);
+  const { mode } = view;
+  const [query, setQuery] = useState(view.query);
+  const [values, setValues] = useState<Values>(() => valuesFrom(view.changes));
+  const results = useRef<HTMLDivElement>(null);
+  const show = (next: SourceView) => {
+    const url = new URL(window.location.href);
+    writeSourceView(url.searchParams, next);
+    window.history.replaceState(null, '', url); // Null state: see `useViewState`.
+    // New results start at their top (the phone's bar stays within reach far down the list).
+    if ((results.current?.getBoundingClientRect().top ?? 0) < 0) results.current?.scrollIntoView();
+  };
+  const leave = useLeave('/sources?provider=reading');
+  const backRef = useRef<HTMLButtonElement>(null);
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    if (!backRef.current) return;
+    const observer = new IntersectionObserver(([entry]) => setAway(!entry.isIntersecting));
+    observer.observe(backRef.current);
+    return () => observer.disconnect();
+  }, []);
   const pages = useSWRInfinite<BrowsePage>(
     (index, prev: BrowsePage | null) =>
       prev && !prev.hasNextPage
         ? null
-        : ['browse', id, mode, applied.query, JSON.stringify(applied.changes), index + 1],
+        : ['browse', id, mode, view.query, JSON.stringify(view.changes), index + 1],
     (key) => {
       const [, , m, q, changes, page] = key as [string, string, Mode, string, string, number];
       return send<BrowsePage>(`/api/sources/${id}/browse`, 'POST', {
@@ -68,21 +87,34 @@ function SourcePageContent() {
     pages.isLoading ||
     (pages.size > 0 && pages.data && typeof pages.data[pages.size - 1] === 'undefined');
   const info = source ?? last?.source;
-  const apply = () => {
-    setApplied({ query: query.trim(), changes: changesFrom(filters.data ?? [], values) });
-    setMode('SEARCH');
-  };
+  const apply = () =>
+    show({
+      mode: 'SEARCH',
+      query: query.trim(),
+      changes: changesFrom(filters.data ?? [], values),
+    });
   const reset = () => {
     setValues({});
-    setApplied({ query: applied.query, changes: [] });
+    if (mode === 'SEARCH') show({ ...view, changes: [] });
   };
+  const browse = (m: Mode) =>
+    m === 'SEARCH' ? apply() : show({ mode: m, query: '', changes: [] });
   const setValue = (k: string, v: unknown) => setValues((s) => ({ ...s, [k]: v }));
   const [sheet, setSheet] = useState(false);
   const hasFilters = Boolean(filters.data?.length);
   // Filters in use: those applied to the results shown.
-  const active = mode === 'SEARCH' ? applied.changes.length : 0;
+  const active = view.changes.length;
   return (
     <Page className="pb-16">
+      <button
+        ref={backRef}
+        type="button"
+        onClick={leave}
+        className="text-mid -mb-2 inline-flex h-9 items-center gap-1.5 self-start text-sm hover:text-white"
+      >
+        <ArrowLeft className="size-4" aria-hidden />
+        {t('common.back')}
+      </button>
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:gap-6">
         <div className="flex items-end gap-4 md:gap-6">
           {info?.iconUrl ? (
@@ -126,8 +158,11 @@ function SourcePageContent() {
           </span>
         )}
       </div>
-      <div className="grid gap-8 md:grid-cols-[280px_minmax(0,1fr)] md:gap-12">
-        <aside aria-label={t('source.filters')} className="flex flex-col gap-3 md:gap-5">
+      <div className="flex flex-col gap-3 md:grid md:grid-cols-[280px_minmax(0,1fr)] md:gap-12">
+        <aside
+          aria-label={t('source.filters')}
+          className="no-scrollbar flex flex-col gap-3 md:sticky md:top-28 md:max-h-[calc(100dvh-8rem)] md:gap-5 md:self-start md:overflow-y-auto"
+        >
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -146,46 +181,6 @@ function SourcePageContent() {
               className="text-fg min-w-0 flex-1 bg-transparent outline-none"
             />
           </form>
-          {/* Phones: two modes and a Filters button on one row; the filters open in a sheet. */}
-          <div
-            className="flex items-center gap-1 md:hidden"
-            role="group"
-            aria-label={t('source.mode')}
-          >
-            {(['POPULAR', 'LATEST'] as Mode[]).map((m) => (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={mode === m}
-                onClick={() => setMode(m)}
-                className={cx(
-                  'h-9 rounded-full px-3.5 text-sm',
-                  mode === m ? 'bg-fg/12 text-white' : 'text-mid',
-                )}
-              >
-                {t(`source.modeShort.${m}`)}
-              </button>
-            ))}
-            {hasFilters && (
-              <button
-                type="button"
-                aria-pressed={mode === 'SEARCH'}
-                onClick={() => setSheet(true)}
-                className={cx(
-                  'ml-auto inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-sm',
-                  mode === 'SEARCH' ? 'bg-fg/12 text-white' : 'text-mid bg-white/[0.06]',
-                )}
-              >
-                <SlidersHorizontal className="size-4" aria-hidden />
-                {t('catalog.filters')}
-                {active > 0 && (
-                  <span className="bg-fg text-bg min-w-5 rounded-full px-1.5 text-xs leading-5 font-semibold tabular-nums">
-                    {n(active)}
-                  </span>
-                )}
-              </button>
-            )}
-          </div>
           <div
             className="hidden gap-1 md:flex md:flex-col"
             role="group"
@@ -196,7 +191,7 @@ function SourcePageContent() {
                 key={m}
                 type="button"
                 aria-pressed={mode === m}
-                onClick={() => (m === 'SEARCH' ? apply() : setMode(m))}
+                onClick={() => browse(m)}
                 className={cx(
                   'h-10 rounded-[10px] px-3.5 text-left text-sm',
                   mode === m ? 'bg-fg/12 text-white' : 'text-mid',
@@ -224,6 +219,60 @@ function SourcePageContent() {
           )}
           {filters.error && <ErrorNote error={filters.error} />}
         </aside>
+        {/* Phones: back, two modes and Filters on one row that follows the results down the page;
+            the filters open in a sheet. */}
+        <div
+          className={cx(
+            'sticky top-[calc(var(--app-safe-top)+8px)] z-40 -mx-1 flex items-center gap-1 rounded-full p-1 transition-colors md:hidden',
+            away && 'bg-raised/90 backdrop-blur-md',
+          )}
+        >
+          {away && (
+            <button
+              type="button"
+              onClick={leave}
+              aria-label={t('common.back')}
+              className="flex size-9 shrink-0 items-center justify-center rounded-full"
+            >
+              <ArrowLeft className="size-[18px]" aria-hidden />
+            </button>
+          )}
+          <div className="flex gap-1" role="group" aria-label={t('source.mode')}>
+            {(['POPULAR', 'LATEST'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={mode === m}
+                onClick={() => browse(m)}
+                className={cx(
+                  'h-9 rounded-full px-3.5 text-sm',
+                  mode === m ? 'bg-fg/12 text-white' : 'text-mid',
+                )}
+              >
+                {t(`source.modeShort.${m}`)}
+              </button>
+            ))}
+          </div>
+          {hasFilters && (
+            <button
+              type="button"
+              aria-pressed={mode === 'SEARCH'}
+              onClick={() => setSheet(true)}
+              className={cx(
+                'ml-auto inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-sm',
+                mode === 'SEARCH' ? 'bg-fg/12 text-white' : 'text-mid bg-white/[0.06]',
+              )}
+            >
+              <SlidersHorizontal className="size-4" aria-hidden />
+              {t('catalog.filters')}
+              {active > 0 && (
+                <span className="bg-fg text-bg min-w-5 rounded-full px-1.5 text-xs leading-5 font-semibold tabular-nums">
+                  {n(active)}
+                </span>
+              )}
+            </button>
+          )}
+        </div>
         <Dialog.Root open={sheet} onOpenChange={setSheet}>
           <Dialog.Portal>
             <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70" />
@@ -262,7 +311,10 @@ function SourcePageContent() {
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
-        <div className="flex min-w-0 flex-col gap-6">
+        <div
+          ref={results}
+          className="mt-2 flex min-w-0 scroll-mt-20 flex-col gap-6 md:mt-0 md:scroll-mt-32"
+        >
           <SuwayomiNotice />
           {pages.error && <ErrorNote error={pages.error} />}
           <div className="grid grid-cols-3 gap-x-3 gap-y-6 sm:grid-cols-4 md:gap-x-[22px] md:gap-y-8 xl:grid-cols-6">
@@ -478,30 +530,4 @@ function FilterList({
       })}
     </>
   );
-}
-
-/** Only changed filters are sent, as Suwayomi FilterChangeInput (groups wrap one child change each). */
-function changesFrom(filters: SourceFilter[], values: Values, path: number[] = []): FilterChange[] {
-  const out: FilterChange[] = [];
-  for (const f of filters) {
-    const k = keyOf([...path, f.position]);
-    if (f.kind === 'group') {
-      for (const child of changesFrom(f.filters, values, [...path, f.position]))
-        out.push({ position: f.position, groupChange: child });
-      continue;
-    }
-    if (!(k in values)) continue;
-    const v = values[k];
-    if (f.kind === 'select' && v !== f.default)
-      out.push({ position: f.position, selectState: v as number });
-    if (f.kind === 'text' && v !== f.default)
-      out.push({ position: f.position, textState: v as string });
-    if (f.kind === 'checkbox' && v !== f.default)
-      out.push({ position: f.position, checkBoxState: v as boolean });
-    if (f.kind === 'tristate' && v !== f.default)
-      out.push({ position: f.position, triState: v as FilterChange['triState'] });
-    if (f.kind === 'sort')
-      out.push({ position: f.position, sortState: v as { index: number; ascending: boolean } });
-  }
-  return out;
 }
