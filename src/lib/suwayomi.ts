@@ -1,5 +1,5 @@
 import { wakeWorker } from './worker-events';
-import { ownedChapters, ownedStock } from './owned-chapters';
+import { ownedStock } from './owned-chapters';
 import { sourceServerKey } from './source-server';
 import { chapterVolume } from './chapter-volume';
 import { sourceUploadDate } from './source-chapters';
@@ -27,7 +27,7 @@ import { tenantSignal } from './tenant-lifecycle';
 import { getSettings } from './settings';
 import { endpoint, requestJson } from './http';
 import { AppError, errorCode, errorDetail, sourceFailure } from './errors';
-import { db, indexCatalog, listTracked } from './db';
+import { db, indexCatalog, listTracked, trackedBySources } from './db';
 import {
   getSourcePreferences,
   orderedSourceLanguages,
@@ -403,7 +403,7 @@ export async function chaptersFor(
          WHERE reader_chapters.payload IS NOT excluded.payload`,
       );
       for (const c of chapters.flatMap((c) => c.variants))
-        save.run(`${sourceServerKey()}:reader`, c.id, JSON.stringify(c), Date.now());
+        save.run(`${namespace}:reader`, c.id, JSON.stringify(c), Date.now());
       db()
         .prepare(
           'DELETE FROM reader_chapters WHERE rowid IN (SELECT rowid FROM reader_chapters ORDER BY at DESC,rowid DESC LIMIT -1 OFFSET 20000)',
@@ -413,13 +413,7 @@ export async function chaptersFor(
   }
   const numbers = chapters.flatMap((c) => (c.number === null ? [] : [c.number]));
   if (numbers.length && !signal?.aborted && canWrite())
-    for (const tracked of listTracked().filter((t) =>
-      t.sources.some((s) =>
-        selections.some(
-          (v) => s.sourceId === v.sourceId && s.suwayomiMangaId === v.suwayomiMangaId,
-        ),
-      ),
-    )) {
+    for (const tracked of trackedBySources(selections)) {
       const ownNumbers = chapters.flatMap((c) =>
         c.number !== null &&
         c.variants.some((v) =>
@@ -433,28 +427,14 @@ export async function chaptersFor(
           .prepare('UPDATE tracked_media SET released=? WHERE id=? AND COALESCE(released,0)<?')
           .run(Math.max(...ownNumbers), tracked.id, Math.max(...ownNumbers));
     }
-  const tracked = media
-    ? []
-    : listTracked().filter((t) =>
-        [...t.sources, ...(t.media.sources ?? [])].some((s) =>
-          selections.some(
-            (v) => v.sourceId === s.sourceId && v.suwayomiMangaId === s.suwayomiMangaId,
-          ),
-        ),
-      );
+  const tracked = media ? [] : trackedBySources(selections, true);
   const owner = media ?? (tracked.length === 1 ? tracked[0].media : undefined);
-  const owned = owner ? ownedChapters(owner) : [];
+  const stock = owner ? ownedStock(owner, media ? undefined : tracked[0]) : null;
+  const owned = stock?.chapters ?? [];
   const inKavita = owner
     ? owned.map((c) => c.number)
     : (() => {
         if (media) return matchKavita(media)?.numbers ?? [];
-        const tracked = listTracked().filter((t) =>
-          [...t.sources, ...(t.media.sources ?? [])].some((s) =>
-            selections.some(
-              (v) => v.sourceId === s.sourceId && v.suwayomiMangaId === s.suwayomiMangaId,
-            ),
-          ),
-        );
         const matches = tracked.flatMap((t) => {
           const match = matchKavita(t.media, t.kavitaSeriesId);
           return match ? [match] : [];
@@ -486,7 +466,7 @@ export async function chaptersFor(
   return {
     chapters,
     inKavita,
-    ownedVolumes: owner ? ownedStock(owner).volumes : [],
+    ownedVolumes: stock?.volumes ?? [],
     ...(progressive
       ? { pending: state.some((s) => s.pending), partial: state.some((s) => s.partial) }
       : {}),

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { THEME_BOOT_SCRIPT, THEMES, TONE_SWATCHES, normalizeTheme } from '@/lib/themes';
-import { messages } from '@/i18n/messages';
+import { messages } from '@/i18n/all';
 
 const css = readFileSync('src/app/themes.css', 'utf8');
 

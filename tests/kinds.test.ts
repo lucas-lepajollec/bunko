@@ -8,7 +8,7 @@ import {
   searchTypeOf,
   isVideoKind,
 } from '@/domain/kinds';
-import { messages } from '@/i18n/messages';
+import { messages } from '@/i18n/all';
 import { discoverQuery, settingsPatch } from '@/lib/validation';
 import { normalizeHome } from '@/lib/home-shape';
 import type { MediaFormat, MediaType } from '@/types/shared';

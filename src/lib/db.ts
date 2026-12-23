@@ -104,6 +104,9 @@ export function db(): Database.Database {
     CREATE INDEX IF NOT EXISTS chapter_releases_media_id ON chapter_releases(json_extract(payload,'$.media.id'));
     CREATE INDEX IF NOT EXISTS chapter_releases_media_anilist ON chapter_releases(json_extract(payload,'$.media.anilistId'));
     CREATE INDEX IF NOT EXISTS chapter_releases_media_mangadex ON chapter_releases(json_extract(payload,'$.media.mangadexId'));
+    -- Volume and Royal Road releases count in every work's progress: a handful among thousands.
+    CREATE INDEX IF NOT EXISTS chapter_releases_progress ON chapter_releases(released_at)
+      WHERE json_extract(payload,'$.unit')='volume' OR json_extract(payload,'$.provider')='royalroad';
     CREATE TABLE IF NOT EXISTS metadata_cache (
       key TEXT PRIMARY KEY, payload TEXT NOT NULL, bytes INTEGER NOT NULL,
       updated_at INTEGER NOT NULL, attempted_at INTEGER NOT NULL);
@@ -703,6 +706,8 @@ const trackedSnapshots = new Map<number, TrackedSnapshot>();
  * (getTracked before and after each step), and every write would otherwise rebuild it each time.
  */
 const singleSnapshots = new Map<number, { version: number; byId: Map<number, TrackedSnapshot> }>();
+/** Whole-library rebuilds, watched by the scale tests: background work must not cause one per work. */
+export const trackedStats = { rebuilds: 0 };
 function snapshotTracked(id?: number) {
   const userId = tenantId();
   const version = writeVersion();
@@ -714,6 +719,7 @@ function snapshotTracked(id?: number) {
     const hit = singles.byId.get(id);
     if (hit) return hit;
   }
+  if (id === undefined) trackedStats.rebuilds++;
   const outerTransaction = db().inTransaction;
   const resolveAdult = adultResolver();
   const settings = getSettings();
@@ -1090,6 +1096,33 @@ export function getTracked(id: number): TrackedMedia | undefined {
   const snapshot = snapshotTracked(id);
   const t = snapshot.byId.get(id);
   return t ? matchingState(t, activeSourceMatch(), snapshot.retry) : undefined;
+}
+/**
+ * The followed works using one of these source series (linked, or offered with `offered`), without
+ * reading the rest of the library.
+ */
+export function trackedBySources(
+  selections: { sourceId: string; suwayomiMangaId: number }[],
+  offered = false,
+): TrackedMedia[] {
+  const ids = JSON.stringify(selections.map((s) => s.suwayomiMangaId));
+  const using = (column: string) => `EXISTS(SELECT 1 FROM json_each(${column}) AS s
+    WHERE json_extract(s.value,'$.suwayomiMangaId') IN (SELECT value FROM json_each(@ids)))`;
+  const rows = statement(`SELECT id FROM tracked_media WHERE ${using('sources_json')}
+    ${offered ? `OR ${using("json_extract(media_json,'$.sources')")}` : ''} ORDER BY id DESC`).all({
+    ids,
+  }) as { id: number }[];
+  return rows.flatMap(({ id }) => {
+    const t = getTracked(id);
+    return t &&
+      [...t.sources, ...(offered ? (t.media.sources ?? []) : [])].some((s) =>
+        selections.some(
+          (v) => v.sourceId === s.sourceId && v.suwayomiMangaId === s.suwayomiMangaId,
+        ),
+      )
+      ? [t]
+      : [];
+  });
 }
 /** Client artwork cannot replace the authoritative artwork of an already followed work. */
 export function authoritativeMedia(media: UnifiedMedia, identityEdit = false): UnifiedMedia {

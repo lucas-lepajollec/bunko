@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { interpolate, messages, UI_LANGUAGES } from '@/i18n/messages';
+import { messages } from '@/i18n/all';
+import { critical } from '@/i18n/dictionary';
+import { interpolate, UI_LANGUAGES } from '@/i18n/messages';
 
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
@@ -19,6 +21,17 @@ describe('interface translations', () => {
       }
     },
   );
+  it('keeps the crash screens’ own copy in step with the languages', () => {
+    for (const { id } of UI_LANGUAGES)
+      for (const [key, text] of Object.entries(critical[id])) expect(text).toBe(messages[id][key]);
+  });
+  it('ships one language at a time', () => {
+    // Only tests may import every language together.
+    const importers = (readdirSync(path.resolve('src'), { recursive: true }) as string[])
+      .filter((f) => /\.tsx?$/.test(f))
+      .filter((f) => /i18n\/all'|\.\/all'/.test(readFileSync(path.resolve('src', f), 'utf8')));
+    expect(importers).toEqual([]);
+  });
   it('interpolates known variables and keeps unknown ones visible', () => {
     expect(interpolate('{count} new · {x}', { count: 3 })).toBe('3 new · {x}');
   });

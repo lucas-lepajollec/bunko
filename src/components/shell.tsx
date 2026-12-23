@@ -60,14 +60,18 @@ export function Providers({ children }: { children: ReactNode }) {
 }
 
 function AuthGate({ children }: { children: ReactNode }) {
+  const { ready, failure } = useI18n();
   const { data, error, isLoading, mutate } = useApi<AuthState>('/api/auth');
   useEffect(() => {
     const onUnauthorized = () => void mutate(undefined, { revalidate: true });
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, [mutate]);
-  // A neutral frame while the session is checked: no private data, but no blank page either.
-  if (isLoading)
+  // Handled by the crash screen, which reloads once when an update replaced the file.
+  if (failure) throw failure;
+  // A neutral frame while the session is checked and the language loads: no private data, no text,
+  // but no blank page either.
+  if (isLoading || !ready)
     return (
       <div className="min-h-dvh pt-[var(--app-safe-top)]" aria-busy="true">
         <div className="flex h-14 items-center gap-2.5 px-4 text-white md:h-20 md:px-[max(2.5rem,calc((100%-1760px)/2+2.5rem))]">

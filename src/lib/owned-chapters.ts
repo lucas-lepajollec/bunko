@@ -1,4 +1,4 @@
-import type { UnifiedMedia } from '@/types/shared';
+import type { TrackedMedia, UnifiedMedia } from '@/types/shared';
 import { listTracked, statement, trackedForMedia } from './db';
 import { matchKavita } from './kavita-index';
 import { getSettings } from './settings';
@@ -9,8 +9,11 @@ import { applyKavitaMap } from './kavita-map';
 export function ownedChapters(media: UnifiedMedia) {
   return ownedStock(media).chapters;
 }
-export function ownedStock(media: UnifiedMedia) {
-  const tracked = trackedForMedia(media, listTracked());
+/** `tracked`: the followed work when the caller already has it (it is looked up otherwise). */
+export function ownedStock(
+  media: UnifiedMedia,
+  tracked: TrackedMedia | undefined = trackedForMedia(media, listTracked()),
+) {
   // Entries linked by hand count as the chapters or volumes chosen for them.
   const series = applyKavitaMap(matchKavita(media, tracked?.kavitaSeriesId), tracked?.kavitaMap);
   const imports = statement(`SELECT namespace,chapter_id,number,volume FROM imported_chapters
