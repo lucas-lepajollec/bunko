@@ -36,7 +36,8 @@ export const GET = route(async (r) => {
     // Extension works that joined the anime kind (not in AniList) join its search too.
     p.type === 'ANIME' ? extensionSearch(p.q, { native: 'anime' }, r.signal).catch(() => []) : [],
   ]);
-  const grouped = await groupAnimeSeasons(response.results, r.signal);
+  const seasons: Record<string, string[]> = {};
+  const grouped = await groupAnimeSeasons(response.results, r.signal, seasons);
   // Drop extension works whose normalized title+year already appears in AniList results.
   const nativeTitles = new Map<string, number | null>();
   for (const m of grouped)
@@ -53,5 +54,6 @@ export const GET = route(async (r) => {
   return json({
     ...response,
     results: withTracking(deduplicate([...grouped, ...tmdb.slice(0, 10), ...uniqueExt])),
+    seasons,
   });
 });

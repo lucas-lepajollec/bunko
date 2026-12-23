@@ -225,6 +225,9 @@ const messages: Dictionary = {
   'error.FILE_UNREADABLE':
     'Bunko ve este archivo pero no puede leerlo: da al contenedor de Bunko (usuario 1000) permiso de lectura en la biblioteca.',
   'catalog.viewReleases': 'Últimos lanzamientos',
+  'catalog.releasesBusy': 'El catálogo no responde por ahora',
+  'catalog.releasesBusyBody':
+    'Limita el número de consultas. Bunko lo vuelve a intentar solo: los lanzamientos aparecerán aquí sin recargar la página.',
   'catalog.noReleases.any': 'No hay lanzamientos recientes con estos filtros',
   'home.topAside.video': 'lo que todos ven esta semana',
   'home.latestKindAside.episode': 'episodio a episodio',

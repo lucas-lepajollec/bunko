@@ -1,56 +1,88 @@
 'use client';
 import { useState } from 'react';
+import type { UnifiedMedia } from '@/types/shared';
 
-/**
- * Pure append-only order stabilizer: items already displayed keep their exact slot (with fresh
- * data in place), and newly arrived items from slower providers are appended cleanly underneath in
- * the server's own uniform interleaved order. Nothing already on screen ever jumps or shifts.
- */
-export function mergeStableKeys<T>(
-  locked: readonly string[],
-  items: readonly T[],
-  keyOf: (item: T) => string,
-): { keys: string[]; ordered: T[]; changed: boolean } {
-  const byKey = new Map<string, T>();
-  for (const item of items) {
-    const k = keyOf(item);
-    if (!byKey.has(k)) byKey.set(k, item);
-  }
-  const nextKeys: string[] = [];
-  const seen = new Set<string>();
-  const ordered: T[] = [];
-  for (const k of locked) {
-    const item = byKey.get(k);
-    if (!item || seen.has(k)) continue;
-    seen.add(k);
-    nextKeys.push(k);
-    ordered.push(item);
-  }
-  for (const [k, item] of byKey) {
-    if (seen.has(k)) continue;
-    seen.add(k);
-    nextKeys.push(k);
-    ordered.push(item);
-  }
-  const changed = nextKeys.length !== locked.length || nextKeys.some((k, i) => k !== locked[i]);
-  return { keys: nextKeys, ordered, changed };
+export interface StableOptions<T> {
+  /**
+   * Other names of the same item. A slot follows its work when a slower answer gives it another
+   * identity (a season replaced by its whole work, two catalogs merged) instead of losing it.
+   */
+  aliasesOf?: (item: T) => readonly string[];
+  /** Keep the slots whose item left the answer: removing one would pull every later card back. */
+  retain?: boolean;
 }
 
 /**
- * Locks the display order of a progressive list for a given `scopeKey` (e.g. active filters/sort).
- * Changing `scopeKey` resets immediately to the fresh server order.
+ * Pure append-only order: what is on screen keeps its exact slot (with fresh data in place) and
+ * what arrives later is added underneath, in the server's own order.
+ */
+export function mergeStable<T>(
+  shown: readonly T[],
+  items: readonly T[],
+  keyOf: (item: T) => string,
+  { aliasesOf, retain = false }: StableOptions<T> = {},
+): T[] {
+  const left = new Map<string, T>();
+  for (const item of items) if (!left.has(keyOf(item))) left.set(keyOf(item), item);
+  // Exact identities first: an alias never takes the item another slot already shows.
+  const slots = shown.map((old) => {
+    const item = left.get(keyOf(old));
+    if (item !== undefined) left.delete(keyOf(old));
+    return { old, item };
+  });
+  if (aliasesOf && left.size && slots.some((slot) => slot.item === undefined)) {
+    const byAlias = new Map<string, T>();
+    for (const item of left.values())
+      for (const alias of [keyOf(item), ...aliasesOf(item)])
+        if (!byAlias.has(alias)) byAlias.set(alias, item);
+    for (const slot of slots) {
+      if (slot.item !== undefined) continue;
+      for (const alias of [keyOf(slot.old), ...aliasesOf(slot.old)]) {
+        const item = byAlias.get(alias);
+        if (item === undefined || !left.has(keyOf(item))) continue;
+        slot.item = item;
+        left.delete(keyOf(item));
+        break;
+      }
+    }
+  }
+  const kept = slots.flatMap(({ old, item }) =>
+    item !== undefined ? [item] : retain ? [old] : [],
+  );
+  return [...kept, ...left.values()];
+}
+
+/**
+ * Locks the display order of a progressive list for a given `scopeKey` (active filters, sort,
+ * 18+ mode…). Changing `scopeKey` starts again from the server's order. `items` must keep the
+ * same objects between renders while the data is unchanged (SWR data does).
  */
 export function useStableOrder<T>(
   items: readonly T[],
   keyOf: (item: T) => string,
   scopeKey: string,
+  options?: StableOptions<T>,
 ): T[] {
-  const [state, setState] = useState<{ scope: string; keys: string[] }>({
-    scope: scopeKey,
-    keys: [],
-  });
-  const baseKeys = state.scope === scopeKey ? state.keys : [];
-  const { keys, ordered, changed } = mergeStableKeys(baseKeys, items, keyOf);
-  if (state.scope !== scopeKey || changed) setState({ scope: scopeKey, keys });
-  return ordered;
+  const [state, setState] = useState<{ scope: string; shown: T[] }>({ scope: scopeKey, shown: [] });
+  const before = state.scope === scopeKey ? state.shown : [];
+  const next = mergeStable(before, items, keyOf, options);
+  const changed = next.length !== before.length || next.some((item, i) => item !== before[i]);
+  if (state.scope !== scopeKey || changed) setState({ scope: scopeKey, shown: next });
+  return next;
+}
+
+/** Every name a work can come back under: catalog ids, then its title for the same type. */
+export function workAliases(m: UnifiedMedia): string[] {
+  const title = m.title
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '');
+  return [
+    m.id,
+    ...(m.anilistId ? [`anilist:${m.anilistId}`] : []),
+    ...(m.mangadexId ? [`mangadex:${m.mangadexId}`] : []),
+    ...(m.mangaUpdatesId ? [`mangaupdates:${m.mangaUpdatesId}`] : []),
+    ...(title ? [`title:${m.type}:${title}`] : []),
+  ];
 }

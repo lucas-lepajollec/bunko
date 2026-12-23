@@ -64,9 +64,11 @@ export const GET = route(async (r) => {
   // Generic extension works keep their own sheet: never regrouped into an AniList work,
   // but extension entries duplicating an AniList title on the same page are omitted.
   const extension = page.items.filter((m) => m.providers.includes('extension'));
+  const seasons: Record<string, string[]> = {};
   const grouped = await groupAnimeSeasons(
     page.items.filter((m) => !m.providers.includes('extension')),
     r.signal,
+    seasons,
   );
   const nativeKeys = new Map<string, number | null>();
   for (const m of grouped)
@@ -80,5 +82,5 @@ export const GET = route(async (r) => {
     const ny = nativeKeys.get(k);
     return Boolean(ny && m.year && Math.abs(ny - m.year) > 1);
   });
-  return json({ ...page, items: withTracking([...grouped, ...uniqueExtension]) });
+  return json({ ...page, items: withTracking([...grouped, ...uniqueExtension]), seasons });
 });

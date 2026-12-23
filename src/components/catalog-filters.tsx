@@ -2,7 +2,9 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { CatalogFilters, DiscoverKind, Season } from '@/types/shared';
+import { filterShape } from '@/domain/kinds';
 import { useApi } from '@/lib/client/api';
+import { useUniverse } from '@/lib/client/universe';
 import { useI18n } from '@/i18n/I18nProvider';
 import { seasonOf } from '@/lib/client/season';
 import { Select } from './select';
@@ -58,6 +60,13 @@ export function CatalogFilterBar({
     `/api/catalog/filters?kind=${kind}${section ? `&section=${encodeURIComponent(section)}` : ''}`,
   );
   const f = filters.data;
+  const { adultAllowed, adultMode } = useUniverse();
+  // Which controls there are never waits for their choices: the row keeps its height.
+  const shape = filterShape(kind);
+  const has = shape
+    ? { ...shape, adult: shape.adult && adultAllowed && !adultMode }
+    : { ...f, tags: Boolean(f?.tags.length || f?.keywordSearch) };
+  const noTags = Boolean(f && !f.tags.length && !f.keywordSearch);
   const thisYear = seasonOf().year;
   const [tagsOpen, setTagsOpen] = useState(false);
   const genreLabel = (g: string) => (t(`genre.${g}`) === `genre.${g}` ? g : t(`genre.${g}`));
@@ -85,12 +94,17 @@ export function CatalogFilterBar({
               value: g,
               label: `${genreLabel(g)} · 18+`,
             })),
+            // The chosen genre has its name before the list is there.
+            ...(!f && values.genre
+              ? [{ value: values.genre, label: genreLabel(values.genre) }]
+              : []),
           ]}
           className={control}
         />
-        {!releasesView && ((f?.tags.length ?? 0) > 0 || f?.keywordSearch) && (
+        {!releasesView && has.tags && (
           <button
             type="button"
+            disabled={noTags}
             onClick={() => setTagsOpen(true)}
             className={cx(
               'h-9 shrink-0 rounded-full px-3.5',
@@ -104,7 +118,7 @@ export function CatalogFilterBar({
               : t('catalog.tags')}
           </button>
         )}
-        {!releasesView && f?.status && (
+        {!releasesView && has.status && (
           <Select
             label={t('catalog.status')}
             value={values.status}
@@ -117,7 +131,7 @@ export function CatalogFilterBar({
             className={control}
           />
         )}
-        {!releasesView && f?.year && (
+        {!releasesView && has.year && (
           <Select
             label={t('catalog.year')}
             value={values.year ? String(values.year) : ''}
@@ -131,7 +145,7 @@ export function CatalogFilterBar({
             className={control}
           />
         )}
-        {!releasesView && f?.season && (
+        {!releasesView && has.season && (
           <Select
             label={t('catalog.season')}
             value={values.season}
@@ -145,7 +159,7 @@ export function CatalogFilterBar({
             className={control}
           />
         )}
-        {!releasesView && f?.score && (
+        {!releasesView && has.score && (
           <Select
             label={t('catalog.minScore')}
             value={values.minScore ? String(values.minScore) : ''}
@@ -160,7 +174,7 @@ export function CatalogFilterBar({
             className={control}
           />
         )}
-        {!releasesView && f?.adult && (
+        {!releasesView && has.adult && (
           <button
             type="button"
             aria-pressed={values.adultOnly}

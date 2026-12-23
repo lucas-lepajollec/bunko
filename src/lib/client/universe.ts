@@ -101,8 +101,9 @@ export function useUniverse() {
   const adultMode = adultAllowed && Boolean(data?.adultMode);
   async function setAdultMode(next: boolean) {
     if (!data) return;
-    await mutate('/api/settings', { ...data, adultMode: next }, { revalidate: false });
+    // Saved first: a list asking again as soon as the mode changes must get the new mode's works.
     await send('/api/settings', 'PATCH', { adultMode: next });
+    await mutate('/api/settings', { ...data, adultMode: next }, { revalidate: false });
     // Nothing loaded for the other mode may stay on screen or in the saved cache.
     clearPersistentCache({ resume: true });
     await mutate((key) => typeof key === 'string' && key.startsWith('/api/'));

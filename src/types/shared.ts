@@ -578,6 +578,10 @@ export interface DiscoverPage {
   pending?: boolean;
   /** Partial upstream failure; available items remain usable. */
   warnings?: { provider: string; code: 'METADATA_UNAVAILABLE' }[];
+  /** Same meaning for lists without per-provider warnings. */
+  partial?: boolean;
+  /** Works listed in place of some of their seasons: work id → the season ids it replaced. */
+  seasons?: Record<string, string[]>;
 }
 /** A title found on a Suwayomi source, scored against the requested media (0..1). */
 export interface SourceCandidate extends SourceMatch {
@@ -608,6 +612,8 @@ export interface SearchResponse extends LoadState {
    * provider results with `partial: true`; the UI then asks for the full answer.
    */
   partial?: boolean;
+  /** Works listed in place of some of their seasons (see `DiscoverPage.seasons`). */
+  seasons?: Record<string, string[]>;
 }
 export interface Source {
   id: string;

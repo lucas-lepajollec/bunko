@@ -252,3 +252,33 @@ export function mixByKind<
     for (const lane of lanes) if (lane[i]) out.push(lane[i]);
   return out;
 }
+
+/**
+ * The catalog filters a kind has, known without asking the server: the toolbar shows them all from
+ * its first frame, where menus arriving later used to wrap and push the whole grid down. Null for
+ * extension sections, whose filters are the extension's own.
+ */
+export function filterShape(kind: Kind | 'all') {
+  const catalog = kind === 'all' ? null : KINDS[kind].catalog;
+  if (catalog === 'extension') return null;
+  if (catalog === 'tmdb')
+    return {
+      tags: true,
+      status: kind !== 'all' && KINDS[kind].search === 'TV',
+      year: true,
+      season: false,
+      score: true,
+      /** The "18+ only" filter, for an account that mixes 18+ works in. */
+      adult: false,
+    };
+  // Books, web novels and comics come from catalogs without AniList's seasons, scores and tags.
+  const anilist = !['comic', 'webnovel', 'novel', 'book'].includes(kind);
+  return {
+    tags: anilist,
+    status: kind !== 'novel' && kind !== 'book',
+    year: true,
+    season: anilist,
+    score: anilist,
+    adult: anilist,
+  };
+}

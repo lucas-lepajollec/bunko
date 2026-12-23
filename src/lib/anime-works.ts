@@ -102,6 +102,8 @@ const normalizeState = tenantState(() => ({ stamp: '', complete: false }));
 export async function groupAnimeSeasons<T extends UnifiedMedia>(
   items: T[],
   signal?: AbortSignal,
+  /** Filled with the seasons each work replaced: a page already showing one keeps its slot. */
+  replaced?: Record<string, string[]>,
 ): Promise<(T | UnifiedMedia)[]> {
   if (!items.some((m) => m.type === 'ANIME' && m.anilistId)) return items;
   // Never wait for the id map download: until it is there, only known works regroup.
@@ -136,6 +138,7 @@ export async function groupAnimeSeasons<T extends UnifiedMedia>(
       const work = loadedAnime(root) ?? seasonRef(m.anilistId!)?.root ?? null;
       if (work) shown = { ...work, trackedId: null };
     }
+    if (replaced && shown.id !== m.id) (replaced[shown.id] ??= []).push(m.id);
     if (seen.has(shown.id)) return;
     seen.add(shown.id);
     out.push(shown);
