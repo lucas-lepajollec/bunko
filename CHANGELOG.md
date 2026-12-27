@@ -26,6 +26,9 @@
 
 ### Fixed
 
+- Jellyfin 12: the connection was refused with a valid API key, because the server now turns off the
+  old way of sending it. Bunko sends the key in the standard header, which works on every supported
+  version, and still in the old one for Emby.
 - Catalog: works no longer move while the page loads. A card keeps its place when a slower catalog
   gives its work another identity (a season replaced by the whole show) or leaves it out, and the
   filter menus are all there from the first frame instead of wrapping later and pushing the grid down.
@@ -59,6 +62,8 @@
   (`&amp;lt;` stays the text `&lt;`).
 - The AniList rate limiter matches the exact host instead of a URL prefix, and the inline theme
   script escapes its JSON.
+- Jellyfin playback: the server writes its API key into some video playlists (preview thumbnails,
+  subtitles), which Bunko passed on to the signed-in browser. The key is now removed from them.
 
 ## [1.1.5] - 2026-11-26
 

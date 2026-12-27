@@ -104,9 +104,12 @@ const unnumbered = [
   },
   { Id: 'c2', SeriesId: 'C', Name: 'Chapter 2', PremiereDate: '2007-12-29', UserData: {} },
 ];
-let auth = '';
+let auth = { standard: '', legacy: '' };
 const server: Server = createServer((req, res) => {
-  auth = String(req.headers['x-emby-token'] ?? '');
+  auth = {
+    standard: String(req.headers.authorization ?? ''),
+    legacy: String(req.headers['x-emby-token'] ?? ''),
+  };
   const url = new URL(req.url!, 'http://x');
   const send = (body: unknown) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -182,7 +185,8 @@ it('keeps the key secret, indexes series and episodes, and reads watched state',
   expect(publicSettings()).not.toHaveProperty('jellyfinApiKey');
   const followed = track({ media: anime(1, 'Fixture Quest'), status: 'PLANNING' });
   await jellyfin.syncJellyfinIndex();
-  expect(auth).toBe('jf-key');
+  // Jellyfin 12 refuses `X-Emby-Token` by default; Emby and older servers still read it.
+  expect(auth).toEqual({ standard: 'MediaBrowser Token="jf-key"', legacy: 'jf-key' });
   const presence = jellyfin.jellyfinPresence(getTracked(followed.id)!.media);
   expect(presence).toMatchObject({ seriesId: 'A', ownedCount: 5, playedCount: 2 });
   expect(presence!.bySeason[0]).toMatchObject({ season: 1, owned: [1, 2, 3], played: [1, 2] });

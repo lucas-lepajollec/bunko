@@ -42,6 +42,7 @@ let memberId = 0;
 let upstreamServer: Server;
 let upstreamBase = '';
 let rssHits = 0;
+let jellyfinPlaylistRequest: { authorization?: string; search: string } | null = null;
 
 function req(
   pathname: string,
@@ -73,6 +74,23 @@ beforeAll(async () => {
     if (url.pathname.startsWith('/Videos/') && url.pathname.endsWith('/evil.html')) {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       response.end('<script>alert(1)</script>');
+      return;
+    }
+    if (url.pathname.startsWith('/Videos/') && url.pathname.endsWith('/master.m3u8')) {
+      jellyfinPlaylistRequest = {
+        authorization: request.headers.authorization,
+        search: url.search,
+      };
+      response.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' });
+      response.end(
+        [
+          '#EXTM3U',
+          '#EXT-X-STREAM-INF:BANDWIDTH=1',
+          'main.m3u8?MediaSourceId=1&api_key=jf-key&Tag=2',
+          '#EXT-X-MEDIA:TYPE=SUBTITLES,URI="1/Subtitles/2/subtitles.m3u8?ApiKey=jf-key"',
+          '#EXT-X-IMAGE-STREAM-INF:BANDWIDTH=1,URI="Trickplay/320/tiles.m3u8?MediaSourceId=1&ApiKey=jf-key"',
+        ].join('\n'),
+      );
       return;
     }
     if (url.pathname.startsWith('/Videos/') && url.pathname.endsWith('/sub.vtt')) {
@@ -317,12 +335,7 @@ describe('P1.4 least-privilege member defaults & P1.3 adult permission bypass fi
     // 2. POST /api/tracked/bulk (adult & notAdult) -> 403
     for (const action of ['adult', 'notAdult'] as const) {
       const rBulk = await bulkRoute.POST(
-        req(
-          '/api/tracked/bulk',
-          'POST',
-          { ids: [trackedId], action },
-          { Cookie: memberCookie },
-        ),
+        req('/api/tracked/bulk', 'POST', { ids: [trackedId], action }, { Cookie: memberCookie }),
       );
       expect(rBulk.status).toBe(403);
       expect(await rBulk.json()).toMatchObject({ error: { code: 'PERMISSION_DENIED' } });
@@ -490,6 +503,26 @@ describe('P2.8 proxy, RSS SSRF, TraDoc streaming cap & media Content-Type allowl
     expect(jfVtt.status).toBe(200);
     expect(jfVtt.headers.get('content-type')).toBe('text/vtt; charset=utf-8');
     await jfVtt.body?.cancel();
+
+    // Jellyfin writes the API key into its playlists: it never reaches the browser.
+    const jfPlaylist = await jellyfinStreamRoute.GET(
+      req(
+        '/api/jellyfin/stream/Videos/0123456789abcdef0123456789abcdef/master.m3u8?ApiKey=other&Tag=2',
+        'GET',
+        undefined,
+        { Cookie: adminCookie },
+      ),
+    );
+    expect(jfPlaylist.status).toBe(200);
+    expect(jfPlaylist.headers.get('content-type')).toBe('application/vnd.apple.mpegurl');
+    const playlist = await jfPlaylist.text();
+    expect(playlist).not.toMatch(/jf-key|api_?key/i);
+    expect(playlist).toContain('main.m3u8?MediaSourceId=1&Tag=2');
+    expect(playlist).toContain('URI="Trickplay/320/tiles.m3u8?MediaSourceId=1&"');
+    expect(jellyfinPlaylistRequest).toEqual({
+      authorization: 'MediaBrowser Token="jf-key"',
+      search: '?Tag=2',
+    });
 
     // Stash: SVG downgraded to application/octet-stream; >8 MiB playlist rejected
     const stashSvg = await stashStreamRoute.GET(

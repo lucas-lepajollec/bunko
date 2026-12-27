@@ -2,9 +2,12 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 import { route } from '@/lib/api';
 import { AppError } from '@/lib/errors';
+import { boundedBuffer } from '@/lib/chapter-pages';
 import { endpoint } from '@/lib/http';
+import { jellyfinHeaders } from '@/lib/jellyfin';
+import { withoutApiKeys } from '@/lib/jellyfin-play';
 import { getSettings } from '@/lib/settings';
-import { safeMediaContentType } from '@/lib/video-relay';
+import { PLAYLIST_LIMIT, safeMediaContentType } from '@/lib/video-relay';
 
 /**
  * Jellyfin video through Bunko: HLS playlists, segments and WebVTT subtitles. The API key stays
@@ -24,12 +27,13 @@ export const GET = route(async (r) => {
   const s = getSettings();
   if (!s.jellyfinUrl || !s.jellyfinApiKey)
     throw new AppError('SERVICE_NOT_CONFIGURED', 'Jellyfin is not configured', 409);
-  url.searchParams.delete('api_key');
-  const upstream = await fetch(endpoint(s.jellyfinUrl, `/${path}${url.search}`), {
+  const query = withoutApiKeys(url.search);
+  const playlist = /\.m3u8$/i.test(path);
+  const upstream = await fetch(endpoint(s.jellyfinUrl, `/${path}${query}`), {
     headers: {
-      'X-Emby-Token': s.jellyfinApiKey,
+      ...jellyfinHeaders(s.jellyfinApiKey),
       // Direct play seeks inside the original file.
-      ...(r.headers.get('range') ? { Range: r.headers.get('range')! } : {}),
+      ...(r.headers.get('range') && !playlist ? { Range: r.headers.get('range')! } : {}),
     },
     redirect: 'error',
     signal: r.signal,
@@ -48,6 +52,10 @@ export const GET = route(async (r) => {
     'Content-Security-Policy': "default-src 'none'; sandbox",
     'Cross-Origin-Resource-Policy': 'same-origin',
   });
+  if (playlist) {
+    const text = (await boundedBuffer(upstream, PLAYLIST_LIMIT)).toString('utf8');
+    return new Response(withoutApiKeys(text), { headers });
+  }
   for (const name of ['content-length', 'content-range', 'accept-ranges']) {
     const value = upstream.headers.get(name);
     if (value) headers.set(name, value);
