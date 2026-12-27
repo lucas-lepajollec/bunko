@@ -53,6 +53,16 @@ export const jellyfinConfigured = () => {
   return Boolean(s.jellyfinUrl && s.jellyfinApiKey);
 };
 
+/**
+ * The API key for a Jellyfin or Emby server. Jellyfin 12 reads the standard `Authorization` header
+ * only, unless its legacy authorization is turned back on; `X-Emby-Token` is for Emby and older
+ * servers.
+ */
+export function jellyfinHeaders(apiKey: string): Record<string, string> {
+  const key = apiKey.trim();
+  // Jellyfin URL-decodes the values of this header.
+  return { Authorization: `MediaBrowser Token="${encodeURIComponent(key)}"`, 'X-Emby-Token': key };
+}
 export async function jellyfin<T>(
   path: string,
   signal?: AbortSignal,
@@ -76,7 +86,7 @@ export async function jellyfin<T>(
       method: init.method ?? 'GET',
       headers: {
         Accept: 'application/json',
-        'X-Emby-Token': s.jellyfinApiKey,
+        ...jellyfinHeaders(s.jellyfinApiKey),
         ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),

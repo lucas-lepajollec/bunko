@@ -87,6 +87,9 @@ function proxied(url: string) {
     if (/^api_?key$/i.test(key)) u.searchParams.delete(key);
   return `/api/jellyfin/stream${u.pathname}${u.search}`;
 }
+/** Jellyfin also writes the key into its playlists (trickplay and subtitle links). */
+export const withoutApiKeys = (playlist: string) =>
+  playlist.replace(/(?<=[?&])api_?key=[^&"\s]*&?/gi, '');
 
 /**
  * Ask Jellyfin how to play an episode, like its own web client: the browser's device profile

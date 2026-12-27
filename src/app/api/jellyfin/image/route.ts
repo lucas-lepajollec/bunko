@@ -6,6 +6,7 @@ import { endpoint } from '@/lib/http';
 import { getSettings } from '@/lib/settings';
 import { AppError } from '@/lib/errors';
 import { cachedImageResponse, fetchImage } from '@/lib/image-cache';
+import { jellyfinHeaders } from '@/lib/jellyfin';
 
 /** Poster of a Jellyfin series (the API key stays on the server). */
 export const GET = route(async (r) => {
@@ -20,7 +21,7 @@ export const GET = route(async (r) => {
     const signal = AbortSignal.timeout(15_000);
     return fetchImage(
       endpoint(s.jellyfinUrl, `/Items/${id}/Images/Primary?maxWidth=600&quality=90`),
-      { 'X-Emby-Token': s.jellyfinApiKey },
+      jellyfinHeaders(s.jellyfinApiKey),
       undefined,
       false,
       signal,

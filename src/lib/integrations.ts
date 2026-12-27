@@ -83,9 +83,10 @@ export const INTEGRATION_MODULES: readonly IntegrationModule[] = [
       const id = params.get('id') ?? '';
       const s = getSettings();
       if (!/^[0-9a-f]{32}$/i.test(id) || !s.jellyfinUrl || !s.jellyfinApiKey) return null;
+      const { jellyfinHeaders } = await import('./jellyfin');
       return {
         url: endpoint(s.jellyfinUrl, `/Items/${id}/Images/Primary?maxWidth=600&quality=90`),
-        headers: { 'X-Emby-Token': s.jellyfinApiKey },
+        headers: jellyfinHeaders(s.jellyfinApiKey),
       };
     },
     openIn: (detail) => detail.jellyfin?.url ?? null,
