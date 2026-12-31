@@ -4,6 +4,10 @@
 
 ### Added
 
+- Anime sheets list the work's OVAs and specials in their own tabs, after its seasons and outside
+  its progress.
+- Synopses: a Translate button shows them in the interface language, and the original again.
+- Recommendations on a sheet: "Show more" opens the rest, then loads further pages.
 - Playback settings now let each user choose original audio, subtitles or dubbing and a
   preferred language per video type and extension section. Source language labels follow
   the interface language.
@@ -26,6 +30,8 @@
 
 ### Fixed
 
+- OVAs and specials: extensions are asked for the special itself, no longer for the first episode of
+  its series, and its sheet no longer lists the series' episodes.
 - Jellyfin 12: the connection was refused with a valid API key, because the server now turns off the
   old way of sending it. Bunko sends the key in the standard header, which works on every supported
   version, and still in the old one for Emby.

@@ -19,6 +19,9 @@ export interface AnimeIds {
   tvdbSeason: number | null;
   tmdb: number | null;
   tmdbSeason: number | null;
+  /** Episodes of that TVDB/TMDB season before this entry's first (absent in older copies). */
+  tvdbOffset?: number;
+  tmdbOffset?: number;
   /** TMDB movie id of an anime film (the map keeps TV and movie ids apart). */
   tmdbMovie?: number | null;
   imdb: string | null;
@@ -46,6 +49,7 @@ type Raw = {
   thetvdb_id?: number;
   tvdb_id?: number;
   season?: { tvdb?: number; tmdb?: number };
+  episode_offset?: { tvdb?: number; tmdb?: number };
   themoviedb_id?: number | { tv?: number; movie?: number };
   imdb_id?: string | string[];
   anidb_id?: number;
@@ -66,6 +70,9 @@ export function compact(raw: Raw[]): AnimeIds[] {
         tvdbSeason: r.season?.tvdb ?? null,
         tmdb,
         tmdbSeason: r.season?.tmdb ?? null,
+        // Only read for specials, filed together in season 0.
+        ...(r.season?.tvdb === 0 ? { tvdbOffset: r.episode_offset?.tvdb ?? 0 } : {}),
+        ...(r.season?.tmdb === 0 ? { tmdbOffset: r.episode_offset?.tmdb ?? 0 } : {}),
         tmdbMovie:
           typeof r.themoviedb_id === 'object'
             ? (r.themoviedb_id?.movie ?? null)
@@ -182,6 +189,10 @@ export function idsOfAnilist(anilistId: number): AnimeIds | null {
 /** AniList entries that share a TMDB show (TMDB often files several AniList seasons as one). */
 export function tmdbEntries(tmdb: number): AnimeIds[] {
   return (index()?.byTmdb.get(tmdb) ?? []).filter((e) => e.type !== 'MOVIE');
+}
+/** The IMDb id belongs to a show: several entries share it (its seasons, its specials). */
+export function sharesImdb(ids: AnimeIds): boolean {
+  return Boolean(ids.imdb && (index()?.byImdb.get(ids.imdb)?.length ?? 0) > 1);
 }
 /** AniList entry of a MyAnimeList anime id (imports from MAL-based trackers). */
 export function anilistOfMal(mal: number): number | null {

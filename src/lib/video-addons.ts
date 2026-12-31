@@ -9,7 +9,7 @@ import {
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { VideoAddon, VideoStream, VideoStreams, VideoSubtitle } from '@/types/shared';
-import { ensureAnimeIds, idsOfAnilist, tmdbEntries } from './anime-ids';
+import { ensureAnimeIds, idsOfAnilist, sharesImdb, tmdbEntries } from './anime-ids';
 import { naturalEpisode } from './anime-franchise';
 import { AppError } from './errors';
 import {
@@ -367,6 +367,39 @@ export async function removeVideoAddon(id: string, signal?: AbortSignal) {
 export function episodeIds(anilistId: number, episode: number, film = false) {
   const ids = idsOfAnilist(anilistId);
   const movie = Boolean(film || ids?.type === 'MOVIE');
+  // An OVA or special that is not a season of its own: asked by its own ids first. Its TMDB,
+  // TVDB and IMDb ids are the parent show's, where it is one episode of season 0.
+  if (
+    !movie &&
+    ids &&
+    Math.max(ids.tvdbSeason ?? 0, ids.tmdbSeason ?? 0) < 1 &&
+    (['OVA', 'SPECIAL'].includes(ids.type ?? '') || ids.tvdbSeason === 0 || ids.tmdbSeason === 0)
+  ) {
+    const out: { id: string; prefix: string; types: string[] }[] = [];
+    if (ids.kitsu)
+      out.push({
+        id: `kitsu:${ids.kitsu}:${episode}`,
+        prefix: 'kitsu',
+        types: ['anime', 'series'],
+      });
+    out.push({ id: `anilist:${anilistId}:${episode}`, prefix: 'anilist', types: ['anime'] });
+    if (ids.tmdb && ids.tmdbOffset !== undefined)
+      out.push({
+        id: `tmdb:${ids.tmdb}:0:${ids.tmdbOffset + episode}`,
+        prefix: 'tmdb',
+        types: ['series'],
+      });
+    if (ids.imdb && ids.tvdbOffset !== undefined)
+      out.push({
+        id: `${ids.imdb}:0:${ids.tvdbOffset + episode}`,
+        prefix: 'tt',
+        types: ['series'],
+      });
+    else if (ids.imdb && ids.tvdbSeason === null && !sharesImdb(ids))
+      out.push({ id: `${ids.imdb}:1:${episode}`, prefix: 'tt', types: ['series'] });
+    if (ids.mal) out.push({ id: `mal:${ids.mal}:${episode}`, prefix: 'mal', types: ['anime'] });
+    return out;
+  }
   const natural = movie ? null : naturalEpisode(anilistId, episode);
   // TMDB files some shows as one long season (every AniList season under season 1): there,
   // the season people use is the one sources understand (verified with TMDB-keyed addons).

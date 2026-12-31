@@ -3,6 +3,7 @@ import { MediaDownload } from '@/components/media-download';
 import { MediaLink } from '@/components/media-link';
 import { LoadNotice } from '@/components/load-notice';
 import { Select } from '@/components/select';
+import { Languages } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -17,10 +18,11 @@ import type {
   TrackedMedia,
   UnifiedMedia,
 } from '@/types/shared';
-import { batchesInterval, libraryKeys, mediaHref, send, useApi } from '@/lib/client/api';
+import { api, batchesInterval, libraryKeys, mediaHref, send, useApi } from '@/lib/client/api';
 import { useSourceScan } from '@/lib/client/use-source-scan';
 import { trackedFor } from '@/lib/client/tracked-entry';
 import { useI18n } from '@/i18n/I18nProvider';
+import { textLanguage } from '@/domain/text-language';
 import { useIntegrationName } from '@/components/integration-logo';
 import { rankSourceCandidates } from '@/lib/client/source-ranking';
 import { Backdrop } from '@/components/backdrop';
@@ -546,7 +548,7 @@ function Title({
           </div>
         ))}
       </dl>
-      {media.synopsis && <Synopsis text={media.synopsis} />}
+      {media.synopsis && <Synopsis key={media.id} id={media.id} original={media.synopsis} />}
       {isComic && (
         <div className="flex flex-col gap-4">
           <MatchesSummary entry={entry} media={media} sources={sources} href={settingsHref} />
@@ -988,11 +990,7 @@ function Title({
             title={t('title.recommendations')}
             aside={t(isVideo ? 'title.recommendationsAside.video' : 'title.recommendationsAside')}
           />
-          <div className="no-scrollbar -mx-4 -my-2 flex gap-3.5 overflow-x-auto px-4 py-2 md:mx-0 md:overflow-visible md:grid md:grid-cols-6 md:gap-6 md:px-0 xl:grid-cols-8">
-            {media.recommendations.slice(0, 8).map((m) => (
-              <PosterCard key={m.id} media={m} className="w-28 shrink-0 md:w-auto" />
-            ))}
-          </div>
+          <Recommendations key={media.id} id={media.id} first={media.recommendations} />
         </section>
       )}
 
@@ -1093,12 +1091,111 @@ function Kicker({
   );
 }
 
-function Synopsis({ text }: { text: string }) {
+/** Eight at first; "Show more" opens the rest, then asks the catalog for further pages. */
+const RECOMMENDED = 8;
+function Recommendations({ id, first }: { id: string; first: UnifiedMedia[] }) {
   const { t } = useI18n();
+  const [shown, setShown] = useState(RECOMMENDED);
+  const [extra, setExtra] = useState<UnifiedMedia[]>([]);
+  const [page, setPage] = useState(1);
+  const [more, setMore] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const all = [...new Map([...first, ...extra].map((m) => [m.id, m])).values()];
+  const expanded = shown > RECOMMENDED;
+  const showMore = async () => {
+    const target = shown + RECOMMENDED * 2;
+    if (all.length >= target || !more) return setShown(target);
+    setBusy(true);
+    try {
+      const next = await api<{ items: UnifiedMedia[]; more: boolean }>(
+        `/api/media/recommendations?id=${encodeURIComponent(id)}&page=${page + 1}`,
+      );
+      setExtra((old) => [...old, ...next.items]);
+      setPage(page + 1);
+      setMore(next.more);
+      setShown(target);
+    } catch (error) {
+      // What the sheet already holds still opens.
+      setShown(target);
+      if (all.length <= shown) toast({ tone: 'bad', text: errorText(t, error) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div
+        className={cx(
+          'md:grid md:grid-cols-6 md:gap-6 xl:grid-cols-8',
+          expanded
+            ? 'grid grid-cols-3 gap-3.5'
+            : 'no-scrollbar -mx-4 -my-2 flex gap-3.5 overflow-x-auto px-4 py-2 md:mx-0 md:overflow-visible md:px-0',
+        )}
+      >
+        {all.slice(0, shown).map((m) => (
+          <PosterCard
+            key={m.id}
+            media={m}
+            className={expanded ? 'min-w-0' : 'w-28 shrink-0 md:w-auto'}
+          />
+        ))}
+      </div>
+      {(all.length > shown || (more && first.length >= RECOMMENDED)) && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void showMore()}
+          className={cx(smallButton, 'self-center')}
+        >
+          {busy ? t('common.working') : t('title.recommendationsMore')}
+        </button>
+      )}
+    </>
+  );
+}
+
+function Synopsis({ id, original }: { id: string; original: string }) {
+  const { t, language } = useI18n();
   const [open, setOpen] = useState(false);
+  // Asked for only on a click: until then the text goes nowhere. One answer per language.
+  const [translations, setTranslations] = useState<Record<string, string>>({});
+  const [translated, setTranslated] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const text = translated ? (translations[language] ?? original) : original;
+  const toggle = async () => {
+    if (translated || translations[language]) return setTranslated(!translated);
+    setBusy(true);
+    try {
+      const answer = await api<{ text: string | null }>(
+        `/api/media/synopsis?id=${encodeURIComponent(id)}&uiLanguage=${language}`,
+      );
+      if (answer.text) setTranslations((old) => ({ ...old, [language]: answer.text! }));
+      setTranslated(Boolean(answer.text));
+    } catch (error) {
+      toast({ tone: 'bad', text: errorText(t, error) });
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-muted text-xs tracking-[0.16em] uppercase">{t('title.synopsis')}</span>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-muted text-xs tracking-[0.16em] uppercase">
+          {t('title.synopsis')}
+        </span>
+        {textLanguage(original) !== language && (
+          <button
+            type="button"
+            disabled={busy}
+            title={translated ? undefined : t('title.translateHint')}
+            onClick={() => void toggle()}
+            className="text-mid hover:text-fg inline-flex items-center gap-1.5 text-sm disabled:opacity-60"
+          >
+            <Languages size={15} aria-hidden className={cx(busy && 'animate-pulse')} />
+            {t(translated ? 'title.showOriginal' : 'title.translate')}
+          </button>
+        )}
+      </div>
       <p
         className={cx(
           'text-mid text-sm leading-relaxed whitespace-pre-line',
@@ -1107,15 +1204,17 @@ function Synopsis({ text }: { text: string }) {
       >
         {text}
       </p>
-      {text.length > 160 && (
-        <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          className="text-fg self-start text-sm underline"
-        >
-          {open ? t('common.less') : t('common.readMore')}
-        </button>
-      )}
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        {text.length > 160 && (
+          <button
+            type="button"
+            onClick={() => setOpen((o) => !o)}
+            className="text-fg self-start underline"
+          >
+            {open ? t('common.less') : t('common.readMore')}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

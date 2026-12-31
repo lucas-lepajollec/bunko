@@ -1,6 +1,13 @@
 import { isServerWorkId, parseWorkId, type ProviderId } from '@/domain/providers';
 import { keepInfo } from './work-info';
-import { airedSince, loadedAnime, naturalEpisode, rollAiring, seasonRef } from './anime-franchise';
+import {
+  airedSince,
+  loadedAnime,
+  naturalEpisode,
+  rollAiring,
+  seasonFacts,
+  seasonRef,
+} from './anime-franchise';
 import { firstSeason } from './anime-ids';
 import {
   KINDS,
@@ -592,32 +599,14 @@ export async function genres(signal?: AbortSignal): Promise<string[]> {
   return data.GenreCollection;
 }
 function videoDetail(m: AniDetail): VideoDetail {
-  const next = m.nextAiringEpisode;
-  const total = m.episodes ?? null;
-  const aired = next ? Math.max(0, next.episode - 1) : m.status === 'FINISHED' ? total : null;
-  const byNumber = new Map<number, VideoDetail['list'][number]>();
-  for (const e of m.streamingEpisodes ?? []) {
-    const n = Number(e.title?.match(/(?:episode|ep\.?|épisode)\s*(\d+)/i)?.[1]);
-    if (!Number.isInteger(n) || n < 1 || byNumber.has(n)) continue;
-    byNumber.set(n, {
-      number: n,
-      title: e.title?.replace(/^.*?(?:episode|ep\.?|épisode)\s*\d+\s*[-:–]\s*/i, '') || null,
-      thumbnail: e.thumbnail ?? null,
-    });
-  }
-  const count = Math.max(total ?? 0, aired ?? 0, ...byNumber.keys());
+  const { aired, nextEpisode, list } = seasonFacts(m, 1);
   return {
-    episodes: total,
+    episodes: m.episodes ?? null,
     duration: m.duration ?? null,
     studios: (m.studios?.nodes ?? []).map((s) => s.name),
-    nextEpisode: next
-      ? { number: next.episode, airingAt: new Date(next.airingAt * 1000).toISOString() }
-      : null,
+    nextEpisode,
     aired,
-    list: Array.from(
-      { length: Math.min(count, 2000) },
-      (_, i) => byNumber.get(i + 1) ?? { number: i + 1, title: null, thumbnail: null },
-    ),
+    list,
   };
 }
 interface AniDetail extends AniMedia {
@@ -629,6 +618,8 @@ interface AniDetail extends AniMedia {
   relations: { edges: { relationType: string; node: AniMedia }[] };
   recommendations: { nodes: { mediaRecommendation: AniMedia | null }[] };
 }
+/** Recommendations per AniList page; the sheet carries the first one. */
+const RECOMMENDATIONS = 18;
 async function anilistDetail(id: number, signal?: AbortSignal): Promise<MediaDetail> {
   signal?.throwIfAborted();
   const { Media: m } = await anilist<{ Media: AniDetail | null }>(
@@ -637,7 +628,7 @@ async function anilistDetail(id: number, signal?: AbortSignal): Promise<MediaDet
         staff(perPage: 10) { edges { role node { name { full } } } }
         tags { name rank isMediaSpoiler }
         relations { edges { relationType node { ${aniFields} } } }
-        recommendations(perPage: 18, sort: RATING_DESC) { nodes { mediaRecommendation { ${aniFields} isAdult } } }
+        recommendations(perPage: ${RECOMMENDATIONS}, sort: RATING_DESC) { nodes { mediaRecommendation { ${aniFields} isAdult } } }
         duration
         studios(isMain: true) { nodes { name } }
         nextAiringEpisode { episode airingAt }
@@ -652,11 +643,13 @@ async function anilistDetail(id: number, signal?: AbortSignal): Promise<MediaDet
     // An anime sheet is the whole work: its TV seasons together, episodes numbered across them.
     video = videoDetail(m);
     try {
-      const { franchise, workVideo } = await import('./anime-franchise');
+      const { animeSpecials, franchise, workVideo } = await import('./anime-franchise');
       // Fresh: a sheet rebuilt after an episode aired lists it (not the work as it was then).
       const work = await franchise(id, signal, { fresh: true });
       if (work.seasons.length > 1 || work.seasons[0]?.anilistId !== id)
         video = workVideo(work.seasons, work.index[id] ?? 1, video.studios);
+      const specials = await animeSpecials(work, signal);
+      if (specials.length) video = { ...video, specials };
     } catch {
       /* AniList busy: the single season is still a complete sheet. */
     }
@@ -942,6 +935,44 @@ export async function mediaDetail(
 }
 
 /**
+ * Recommendations after the sheet's own ones, a page at a time (AniList and TMDB; other catalogs
+ * have no more to give). A work taking its facts from a catalog work follows that one.
+ */
+export async function moreRecommendations(id: string, page: number, signal?: AbortSignal) {
+  const media = await mediaDetail(id, signal, true);
+  const from = media.metadataFrom?.id ?? media.id;
+  const tmdb = /^tmdb(tv|movie):(\d+)$/.exec(from);
+  const anilistId = Number(/^anilist:(\d+)$/.exec(from)?.[1] ?? media.anilistId ?? 0);
+  let found: { items: UnifiedMedia[]; more: boolean } = { items: [], more: false };
+  if (tmdb)
+    found = await (
+      await import('./tmdb')
+    ).tmdbRecommendations(tmdb[1] as 'tv' | 'movie', Number(tmdb[2]), page);
+  else if (anilistId)
+    found = await cached(`recommendations:${anilistId}:${page}`, 12 * 3600_000, async () => {
+      const { Media } = await anilist<{
+        Media: {
+          recommendations: {
+            pageInfo: { hasNextPage: boolean };
+            nodes: { mediaRecommendation: AniMedia | null }[];
+          };
+        } | null;
+      }>(
+        `query($id: Int, $page: Int) { Media(id: $id) { recommendations(page: $page, perPage: ${RECOMMENDATIONS}, sort: RATING_DESC) { pageInfo { hasNextPage } nodes { mediaRecommendation { ${aniFields} } } } } }`,
+        { id: anilistId, page },
+        signal,
+      );
+      return {
+        items: (Media?.recommendations.nodes ?? []).flatMap((n) =>
+          n.mediaRecommendation ? [fromAniList(n.mediaRecommendation)] : [],
+        ),
+        more: Boolean(Media?.recommendations.pageInfo.hasNextPage),
+      };
+    });
+  return { items: withTracking(found.items).filter(visibleMedia), more: found.more };
+}
+
+/**
  * "Refresh" on a sheet: its stored facts (and for an anime its work and seasons, for a series
  * its TMDB seasons) count as outdated, then the sheet is rebuilt in the background like any
  * stale sheet (the page follows `pending`). Kept when they are seconds old.
@@ -958,7 +989,7 @@ export async function refreshMediaDetail(id: string) {
   const patterns: string[] = [];
   if (id.startsWith('anilist:')) {
     const root = stored?.value.video?.seasons?.[0]?.anilistId ?? Number(id.slice(8));
-    keys.push(`anime-franchise:v6:${root}`, `anime-node:${root}`);
+    keys.push(`anime-franchise:v6:${root}`, `anime-specials:v1:${root}`, `anime-node:${root}`);
     for (const s of stored?.value.video?.seasons ?? [])
       if (s.anilistId) keys.push(`anime-node:${s.anilistId}`);
   }

@@ -6,9 +6,14 @@ import { aniFields, fromAniList, type AniMedia } from './media';
 import { cached, saveMetadata, storedMetadata } from './metadata-cache';
 import { statement } from './db';
 import { ensureAnimeIds, idsOfAnilist, tvdbSeasons } from './anime-ids';
+import { seasonName } from '@/domain/seasons';
 
 /** AniList formats that make the seasons of one show (films, OVAs and specials stay apart). */
 const SEASON_FORMATS = new Set(['TV', 'TV_SHORT', 'ONA']);
+/** Extras of a show, and how AniList links them to it (its films keep their own sheets). */
+const SPECIAL_FORMATS = new Set(['SPECIAL', 'OVA']);
+const SPECIAL_RELATIONS = new Set(['SEQUEL', 'PREQUEL', 'SIDE_STORY', 'SUMMARY']);
+const MAX_SPECIALS = 12;
 const MAX_SEASONS = 12;
 const DAY = 24 * 3600_000;
 /** AniList moves `nextAiringEpisode` on once an episode airs; asked again a little after. */
@@ -127,7 +132,11 @@ async function node(id: number, signal?: AbortSignal): Promise<AniNode> {
 }
 
 /** Episode titles/stills, aired count and next airing of one season. */
-export function seasonFacts(m: AniNode, number: number, before = 0): AnimeSeason {
+export function seasonFacts(
+  m: Omit<AniNode, 'relations'>,
+  number: number,
+  before = 0,
+): AnimeSeason {
   const next = m.nextAiringEpisode;
   const total = m.episodes ?? null;
   const aired = next ? Math.max(0, next.episode - 1) : m.status === 'FINISHED' ? total : null;
@@ -147,6 +156,8 @@ export function seasonFacts(m: AniNode, number: number, before = 0): AnimeSeason
   // episodes under the first one: those are dropped, not shown as this season's).
   const numbers = [...byNumber.keys()].sort((a, b) => a - b);
   if (total && numbers.length && numbers[numbers.length - 1] > total) {
+    // A special carrying its parent show's episode list has no episode of its own in it.
+    if (!SEASON_FORMATS.has(m.format ?? '')) byNumber.clear();
     const continued = before > 0 && numbers[0] === before + 1;
     const moved = new Map(byNumber);
     byNumber.clear();
@@ -348,6 +359,54 @@ async function loadFranchise(anilistId: number, signal?: AbortSignal): Promise<F
   return work;
 }
 /**
+ * OVAs and specials of a show, oldest first. They stay out of its seasons: progress is one
+ * count across the work's episodes, so a special inserted between two seasons would move what
+ * is already watched (and marked on the media server). Each keeps its own sheet too.
+ */
+export async function animeSpecials(work: Franchise, signal?: AbortSignal): Promise<AnimeSeason[]> {
+  const inWork = new Set(work.seasons.map((s) => s.anilistId));
+  const root = work.root.anilistId;
+  if (!root) return [];
+  return cached(`anime-specials:v1:${root}`, DAY / 2, async () => {
+    const found = new Map<number, AniNode>();
+    const extras = (m: AniNode) =>
+      (m.relations?.edges ?? [])
+        .filter(
+          (e) =>
+            SPECIAL_RELATIONS.has(e.relationType) &&
+            e.node.type === 'ANIME' &&
+            SPECIAL_FORMATS.has(e.node.format ?? '') &&
+            !inWork.has(e.node.id) &&
+            !found.has(e.node.id) &&
+            linkedRoot(e.node.id) === null,
+        )
+        .map((e) => e.node.id);
+    const seasons = [...inWork].filter((id): id is number => id !== null);
+    await prefetchNodes(seasons, signal);
+    let frontier = (await Promise.all(seasons.map((id) => node(id, signal)))).filter((m) =>
+      SEASON_FORMATS.has(m.format ?? ''),
+    );
+    // An OVA often leads to the next one: followed until nothing new shows up.
+    while (frontier.length && found.size < MAX_SPECIALS) {
+      const next = [...new Set(frontier.flatMap(extras))].slice(0, MAX_SPECIALS - found.size);
+      await prefetchNodes(next, signal);
+      frontier = [];
+      for (const id of next) {
+        const m = await node(id, signal);
+        found.set(id, m);
+        frontier.push(m);
+      }
+    }
+    return [...found.values()]
+      .filter((m) => m.status !== 'NOT_YET_RELEASED' && (!m.isAdult || work.root.adult))
+      .sort((a, b) => start(a) - start(b) || a.id - b.id)
+      .map((m, i) => {
+        const facts = seasonFacts(m, i + 1);
+        return { ...facts, label: seasonName(facts, work.root.title) ?? facts.title };
+      });
+  });
+}
+/**
  * Episodes announced in stored facts that have aired since count as aired right away: AniList
  * and the caches catch up a little later (the next episode's date comes with them).
  */
@@ -483,9 +542,9 @@ export function linkedRoot(anilistId: number): number | null {
  */
 export function workParts(root: string): string[] {
   return (
-    statement('SELECT member FROM work_links WHERE root=? AND member<>root ORDER BY created_at').all(
-      root,
-    ) as { member: string }[]
+    statement(
+      'SELECT member FROM work_links WHERE root=? AND member<>root ORDER BY created_at',
+    ).all(root) as { member: string }[]
   ).map((r) => r.member);
 }
 /** Every hand-made link, member → root (for lists that show a work's parts under it). */
@@ -558,7 +617,7 @@ export function setWorkLink(root: number, member: number, joined: boolean) {
       `anilist:${root}`,
     );
   statement(
-    "DELETE FROM metadata_cache WHERE key LIKE 'anime-franchise:%' OR key LIKE 'anime-season-of:%'",
+    "DELETE FROM metadata_cache WHERE key LIKE 'anime-franchise:%' OR key LIKE 'anime-season-of:%' OR key LIKE 'anime-specials:%'",
   ).run();
   // Both sheets show the new parts at once (their cached details held the old seasons).
   statement('DELETE FROM metadata_cache WHERE key IN (?,?)').run(

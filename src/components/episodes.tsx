@@ -5,6 +5,7 @@ import { ScrollStrip } from './scroll-strip';
 import { useState } from 'react';
 import { Check, RefreshCw } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import type {
   AnimeSeason,
   ContinueMedia,
@@ -114,8 +115,14 @@ export function EpisodeList({
   // catalog has not listed yet): tabs after the work's own, by the server's name, played from the
   // server. Outside the work's progress: their marks are the server's, resume never lands there.
   const catalogCount = catalogSeasons.length;
+  // OVAs and specials come first among them. Each is a work of its own: it plays, resumes and
+  // is marked as such, never as an episode of this one.
+  const specials = video.specials ?? [];
+  const extrasFrom = catalogCount + specials.length;
+  const isSpecial = (i: number) => i >= catalogCount && i < extrasFrom;
   const seasons: AnimeSeason[] = [
     ...catalogSeasons,
+    ...specials,
     ...(extras ?? []).map((x) => ({
       number: x.season,
       display: x.season,
@@ -135,7 +142,7 @@ export function EpisodeList({
       })),
     })),
   ];
-  const extraAt = (i: number) => (i >= catalogCount ? (extras?.[i - catalogCount] ?? null) : null);
+  const extraAt = (i: number) => (i >= extrasFrom ? (extras?.[i - extrasFrom] ?? null) : null);
   const extraJellyfin = (x: JellyfinExtraSeason) => ({
     season: x.season,
     owned: x.episodes.map((e) => e.n),
@@ -176,7 +183,12 @@ export function EpisodeList({
   const season = seasons[index] ?? seasons[0];
   const offset = offsets[index] ?? 0;
   const extra = extraAt(index);
-  const inJf = extra ? extraJellyfin(extra) : jellyfinSeason(season, jellyfin, offsets[index] ?? 0);
+  const special = isSpecial(index);
+  const inJf = special
+    ? null
+    : extra
+      ? extraJellyfin(extra)
+      : jellyfinSeason(season, jellyfin, offsets[index] ?? 0);
   const played = new Set(inJf?.played ?? []);
   const owned = new Set(inJf?.owned ?? []);
   const watchedHere = extra
@@ -213,15 +225,32 @@ export function EpisodeList({
   const episodeFor = (at: { season: number; episode: number }): PlayerEpisode => {
     const s = seasons[at.season];
     const extraHere = extraAt(at.season);
-    const jf = extraHere
-      ? extraJellyfin(extraHere)
-      : jellyfinSeason(s, jellyfin, offsets[at.season] ?? 0);
+    const specialHere = isSpecial(at.season);
+    const jf = specialHere
+      ? null
+      : extraHere
+        ? extraJellyfin(extraHere)
+        : jellyfinSeason(s, jellyfin, offsets[at.season] ?? 0);
     // Generic extension catalog work: its own streams endpoint replaces id-based lookups.
     // A season only the media server holds plays from it alone.
-    const extension = !extraHere && (media?.id.startsWith('ext:') ?? false);
-    const stashHeld = stash && !extraHere;
+    const extension = !extraHere && !specialHere && (media?.id.startsWith('ext:') ?? false);
+    const stashHeld = stash && !extraHere && !specialHere;
     const partFilm = isPartFilm(s);
     const partTitle = s.label && s.title ? s.title : title;
+    // A special is resumed from its own sheet: the work's place in "Resume" stays its own.
+    const own =
+      specialHere && media
+        ? {
+            media: {
+              ...media,
+              id: `anilist:${s.anilistId}`,
+              title: s.title,
+              coverUrl: s.coverUrl ?? media.coverUrl,
+              bannerUrl: s.bannerUrl ?? media.bannerUrl,
+            },
+            href: `${mediaHref(`anilist:${s.anilistId}`)}?play=0.${at.episode}`,
+          }
+        : null;
     const partAnilistId = extension || extraHere ? null : (s.anilistId ?? anilistId);
     const differentAnilist = Boolean(partAnilistId && anilistId && partAnilistId !== anilistId);
     return {
@@ -263,7 +292,12 @@ export function EpisodeList({
       episode: at.episode,
       jellyfinItemId: jf?.episodeIds[at.episode] ?? null,
       ...(media
-        ? { resume: { media, href: `${mediaHref(media.id)}?play=${at.season}.${at.episode}` } }
+        ? {
+            resume: own ?? {
+              media,
+              href: `${mediaHref(media.id)}?play=${at.season}.${at.episode}`,
+            },
+          }
         : {}),
     };
   };
@@ -272,7 +306,7 @@ export function EpisodeList({
     if (at.episode < (s.aired ?? s.list.length))
       return { season: at.season, episode: at.episode + 1 };
     // The work's last season never runs on into a season of the server's own.
-    if (at.season + 1 === catalogCount) return null;
+    if (at.season + 1 === catalogCount || isSpecial(at.season)) return null;
     const following = seasons[at.season + 1];
     return following && (following.aired ?? following.list.length) > 0
       ? { season: at.season + 1, episode: 1 }
@@ -287,7 +321,7 @@ export function EpisodeList({
       })()}
       onClose={() => setPlaying(null)}
       onFinished={() => {
-        if (extraAt(playing.season)) return;
+        if (playing.season >= catalogCount) return;
         const absolute = offsets[playing.season] + playing.episode;
         if (entry && absolute > read) onWatched(absolute);
       }}
@@ -300,6 +334,8 @@ export function EpisodeList({
   const [limit, setLimit] = useState(FIRST);
   const [newestFirst, setNewestFirst] = useState(false);
   const aired = season.aired ?? season.list.length;
+  // On a special's tab the button plays the special, not the work's next episode.
+  const startAt = special ? (aired > 0 ? { season: index, episode: 1 } : null) : resumeAt;
   const airedTotal = video.aired ?? video.list.length;
   const date = dateFormat(locale, {
     weekday: 'long',
@@ -336,7 +372,7 @@ export function EpisodeList({
       <SlidingHighlight />
       {seasons.map((x, i) => (
         <button
-          key={i >= catalogCount ? `server-${x.number}` : (x.anilistId ?? x.number)}
+          key={i >= extrasFrom ? `server-${x.number}` : (x.anilistId ?? x.number)}
           type="button"
           role="tab"
           aria-selected={i === index}
@@ -485,12 +521,24 @@ export function EpisodeList({
       {player}
       {tabs}
       <div className="border-line-strong flex flex-wrap items-center gap-2 border-b pb-3.5 text-sm">
-        <span className="text-mid">
-          {t('episodes.summary', {
-            watched: n(seasons.length > 1 ? watchedHere : Math.min(read, airedTotal)),
-            aired: n(aired),
-          })}
-        </span>
+        {special ? (
+          <span className="text-mid flex flex-wrap items-center gap-x-2">
+            <span>{[season.title, season.year].filter(Boolean).join(' · ')}</span>
+            <Link
+              href={mediaHref(`anilist:${season.anilistId}`)}
+              className="text-soft underline underline-offset-4 hover:text-white"
+            >
+              {t('home.openSheet')}
+            </Link>
+          </span>
+        ) : (
+          <span className="text-mid">
+            {t('episodes.summary', {
+              watched: n(catalogCount > 1 || extra ? watchedHere : Math.min(read, airedTotal)),
+              aired: n(aired),
+            })}
+          </span>
+        )}
         {season.nextEpisode && (
           <span className="text-muted">
             ·{' '}
@@ -500,16 +548,16 @@ export function EpisodeList({
             })}
           </span>
         )}
-        {resumeAt && (
+        {startAt && (
           <button
             type="button"
-            onClick={() => setPlaying(resumeAt)}
+            onClick={() => setPlaying(startAt)}
             className="bg-fg text-bg ml-auto flex h-9 items-center gap-2 rounded-full px-4 font-semibold"
           >
             <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
               <path d="M7 4v16l13-8Z" />
             </svg>
-            {t('player.watch', { label: episodeFor(resumeAt).label })}
+            {t('player.watch', { label: episodeFor(startAt).label })}
           </button>
         )}
         <button
@@ -517,7 +565,7 @@ export function EpisodeList({
           onClick={() => setNewestFirst((v) => !v)}
           className={cx(
             'text-mid h-9 rounded-full bg-white/[0.06] px-3.5 hover:text-white',
-            !resumeAt && 'ml-auto',
+            !startAt && 'ml-auto',
           )}
         >
           {newestFirst ? t('episodes.oldestFirst') : t('episodes.newestFirst')}
@@ -528,7 +576,7 @@ export function EpisodeList({
       <ul className="grid max-h-[620px] grid-cols-2 gap-3 overflow-y-auto pt-4 pr-1 sm:grid-cols-3 xl:grid-cols-4">
         {rows.slice(0, limit).map((e) => {
           const absolute = offset + e.number;
-          const seen = extra || !entry ? played.has(e.number) : absolute <= read;
+          const seen = extra || special || !entry ? played.has(e.number) : absolute <= read;
           const inJellyfin = owned.has(e.number);
           const upcoming = e.number > aired;
           const state =
@@ -601,7 +649,7 @@ export function EpisodeList({
                 </button>
                 <WatchMark
                   seen={seen}
-                  hidden={upcoming || Boolean(extra)}
+                  hidden={upcoming || index >= catalogCount}
                   disabled={busy}
                   label={t('episodes.markWatched', { n: n(e.number) })}
                   onToggle={() => onWatched(seen ? (absolute > 1 ? absolute - 1 : null) : absolute)}
