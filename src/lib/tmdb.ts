@@ -319,6 +319,25 @@ interface TmdbSeason {
   }[];
 }
 
+/** A work's description in the interface language (null when TMDB has none). */
+export async function tmdbOverview(kind: TmdbKind, id: number): Promise<string | null> {
+  const data = await tmdbJson<TmdbItem>(`/${kind}/${id}`, { language: language() }, 24 * HOUR);
+  return data.overview?.trim() || null;
+}
+/** Works TMDB recommends after this one: `page` 1 is on the sheet already. */
+export async function tmdbRecommendations(kind: TmdbKind, id: number, page: number) {
+  const data = await tmdbJson<{ results: TmdbItem[]; total_pages: number }>(
+    `/${kind}/${id}/recommendations`,
+    { language: language(), page: String(page) },
+    12 * HOUR,
+  );
+  return {
+    items: data.results
+      .filter((m) => !isAnime(m))
+      .map((m) => fromTmdb(m, (m.media_type as TmdbKind) ?? kind)),
+    more: page < data.total_pages,
+  };
+}
 /** A series or film sheet: seasons with episodes, recommendations, collection, external ids. */
 export async function tmdbDetail(kind: TmdbKind, id: number): Promise<MediaDetail> {
   const lang = language();
@@ -450,7 +469,6 @@ export async function tmdbDetail(kind: TmdbKind, id: number): Promise<MediaDetai
     relations,
     recommendations: (data.recommendations?.results ?? [])
       .filter((m) => !isAnime(m))
-      .slice(0, 18)
       .map((m) => fromTmdb(m, (m.media_type as TmdbKind) ?? kind)),
   };
 }

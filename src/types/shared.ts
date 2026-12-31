@@ -355,6 +355,11 @@ export interface AnimeSeason {
 export interface VideoDetail {
   /** The whole work: every TV season in order (one entry when there is a single season). */
   seasons?: AnimeSeason[];
+  /**
+   * OVAs and specials of the work (`label`: their short name): their own tabs, outside the
+   * work's episodes and progress. Each is also a work of its own (`anilistId`).
+   */
+  specials?: AnimeSeason[];
   /** The season the page was opened from (a sequel's link opens the whole work there). */
   focus?: number;
   /** Series and films: ids video extensions and Jellyfin know them by. */

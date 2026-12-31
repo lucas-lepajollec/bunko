@@ -355,6 +355,50 @@ it('asks TMDB-based addons by TMDB id and plays their local links through the re
   updateSettings({ videoAddons: [ADDON()] });
 });
 
+it('asks an OVA by its own ids, never as an episode of its parent show', async () => {
+  const before = [
+    { anilist_id: 5, type: 'TV', kitsu_id: 77, imdb_id: ['tt5'] },
+    {
+      anilist_id: 6,
+      type: 'TV',
+      themoviedb_id: 900,
+      season: { tvdb: 1, tmdb: 2 },
+      imdb_id: 'tt6',
+    },
+    { anilist_id: 7, type: 'MOVIE', themoviedb_id: 901 },
+    { anilist_id: 8, type: 'TV', themoviedb_id: 902 },
+  ];
+  seedAnimeIds(
+    compact([
+      { anilist_id: 200, type: 'TV', imdb_id: 'tt200', themoviedb_id: 950 },
+      {
+        // The tenth special of its show.
+        anilist_id: 201,
+        type: 'SPECIAL',
+        imdb_id: ['tt200'],
+        themoviedb_id: { tv: 950 },
+        season: { tvdb: 0, tmdb: 0 },
+        episode_offset: { tvdb: 9, tmdb: 9 },
+      },
+      // Carries its parent's IMDb id with no season: its first episode would be the show's.
+      { anilist_id: 202, type: 'OVA', imdb_id: ['tt200'], kitsu_id: 12 },
+      // A whole OVA series is a season like any other.
+      {
+        anilist_id: 203,
+        type: 'OVA',
+        imdb_id: ['tt203'],
+        themoviedb_id: { tv: 951 },
+        season: { tvdb: 1, tmdb: 1 },
+      },
+    ]),
+  );
+  const ids = (id: number) => addons.episodeIds(id, 1).map((i) => i.id);
+  expect(ids(201)).toEqual(['anilist:201:1', 'tmdb:950:0:10', 'tt200:0:10']);
+  expect(ids(202)).toEqual(['kitsu:12:1', 'anilist:202:1']);
+  expect(ids(203)).toEqual(['tmdb:951:1:1', 'tt203:1:1', 'anilist:203:1']);
+  seedAnimeIds(compact(before));
+});
+
 it('keeps extension addresses on the server, encrypted', async () => {
   const id = publicSettings().videoAddons[0];
   expect(publicSettings().videoAddons).toEqual([expect.stringMatching(/^[0-9a-f]{12}$/)]);

@@ -805,6 +805,8 @@ export async function demoApiResponse(
     if (!detail) return jsonRes({ error: { code: 'NOT_FOUND', message: 'Work not found' } }, 404);
     return jsonRes(detail);
   }
+  if (pathname === '/api/media/synopsis') return jsonRes({ text: null });
+  if (pathname === '/api/media/recommendations') return jsonRes({ items: [], more: false });
   if (pathname === '/api/media/refresh' && method === 'POST') {
     return jsonRes({ ok: true });
   }

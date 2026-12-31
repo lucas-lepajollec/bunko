@@ -242,10 +242,9 @@ it('rebuilds a work once an episode it announced has aired, and lists it meanwhi
   try {
     nodes[2] = airing(6, Date.now() - hour);
     await works.franchise(1);
-    db().prepare('UPDATE metadata_cache SET updated_at=?,attempted_at=?').run(
-      Date.now() - 2 * hour,
-      Date.now() - 2 * hour,
-    );
+    db()
+      .prepare('UPDATE metadata_cache SET updated_at=?,attempted_at=?')
+      .run(Date.now() - 2 * hour, Date.now() - 2 * hour);
     const stale = works.knownFranchise(1)!;
     expect(stale.seasons[1]).toMatchObject({ aired: 5, list: { length: 5 } });
     // Shown at once: the aired episode joins the list, the next date is unknown until reloaded.
@@ -279,5 +278,46 @@ it('still refreshes a work when one of its linked seasons is no longer served', 
     expect(work.seasons.map((s) => s.anilistId)).toEqual([1, 2]);
   } finally {
     nodes[2] = saved;
+  }
+});
+
+it('keeps OVAs and specials beside the seasons, so progress and season numbers never move', async () => {
+  const parentEpisodes = Array.from({ length: 25 }, (_, i) => ({
+    title: `Episode ${i + 1} - Parent episode ${i + 1}`,
+    thumbnail: null,
+  }));
+  nodes[100] = node(100, 'Fixture Realm', 'TV', 2012, 25, [
+    ['SEQUEL', 101, 'SPECIAL'],
+    ['SEQUEL', 102, 'TV'],
+    ['OTHER', 104, 'SPECIAL'],
+  ]);
+  // AniList copies the parent show's streaming episodes onto some specials.
+  nodes[101] = {
+    ...node(101, 'Fixture Realm: Extra Edition', 'SPECIAL', 2013, 1, [
+      ['PREQUEL', 100, 'TV'],
+      ['SEQUEL', 103, 'OVA'],
+    ]),
+    streamingEpisodes: parentEpisodes,
+  };
+  nodes[102] = node(102, 'Fixture Realm II', 'TV', 2014, 24, [['PREQUEL', 100, 'TV']]);
+  nodes[103] = node(103, 'Fixture Realm: Second Extra', 'OVA', 2015, 2, []);
+  nodes[104] = node(104, 'Unrelated Crossover', 'SPECIAL', 2015, 1, []);
+  try {
+    const work = await works.franchise(100);
+    expect(work.seasons.map((s) => [s.anilistId, s.number])).toEqual([
+      [100, 1],
+      [102, 2],
+    ]);
+    const specials = await works.animeSpecials(work);
+    expect(specials.map((s) => [s.anilistId, s.label, s.list.length])).toEqual([
+      [101, 'Extra Edition', 1],
+      [103, 'Second Extra', 2],
+    ]);
+    // Its one episode, without the parent's first title.
+    expect(specials[0].list).toEqual([{ number: 1, title: null, thumbnail: null }]);
+    // On its own the special stays a work of its own.
+    expect((await works.franchise(101)).root.anilistId).toBe(101);
+  } finally {
+    for (const id of [100, 101, 102, 103, 104]) delete nodes[id];
   }
 });
