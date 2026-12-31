@@ -5,6 +5,7 @@ import type {
   MediaDetail,
   UnifiedMedia,
 } from '@/types/shared';
+import { isBaseSort, isDateSort } from '@/domain/kinds';
 import { adultScope } from './adult';
 import { AppError } from './errors';
 import { emptyMedia } from './media';
@@ -190,7 +191,8 @@ export async function discoverTmdb(
   const today = new Date().toISOString().slice(0, 10);
   const params: Record<string, string> = { language: language(), page: String(page) };
   // 18+ only: what TMDB rates 18 (France) or flags adult, through its discover endpoint.
-  if (filtered(filters) || adultScope() === 'only')
+  // So do the orders its ready-made lists do not have (oldest, lowest rated, by title…).
+  if (filtered(filters) || adultScope() === 'only' || !isBaseSort(sort))
     return discoverFiltered(kind, sort, page, animation, filters ?? {}, params);
   const onlyAnimation = kind === 'movie' && animation === 'only';
   if (onlyAnimation) {
@@ -271,10 +273,22 @@ async function discoverFiltered(
     params['vote_average.gte'] = String(f.minScore / 10);
     params['vote_count.gte'] = '50';
   }
-  params.sort_by =
-    sort === 'score' ? 'vote_average.desc' : sort === 'new' ? `${date}.desc` : 'popularity.desc';
-  if (sort === 'score') params['vote_count.gte'] = '200';
-  if (sort === 'new') params[`${date}.lte`] = today;
+  const title = kind === 'tv' ? 'name' : 'title';
+  params.sort_by = {
+    trending: 'popularity.desc',
+    popular: 'popularity.desc',
+    'popular-asc': 'popularity.asc',
+    score: 'vote_average.desc',
+    'score-asc': 'vote_average.asc',
+    new: `${date}.desc`,
+    old: `${date}.asc`,
+    title: `${title}.asc`,
+    'title-desc': `${title}.desc`,
+  }[sort];
+  if (sort === 'score' || sort === 'score-asc') params['vote_count.gte'] = '200';
+  // The far end of these orders is entries nobody has seen or rated.
+  else if (!isBaseSort(sort)) params['vote_count.gte'] = '50';
+  if (isDateSort(sort)) params[`${date}.lte`] = today;
   const adultOnly = adultScope() === 'only';
   if (adultOnly) Object.assign(params, ADULT_ONLY_PARAMS);
   const data = await tmdbJson<{ results: TmdbItem[]; page: number; total_pages: number }>(

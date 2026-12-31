@@ -4,6 +4,10 @@
 
 ### Added
 
+- Planning → **Anime seasons**: what is on the air now with the next episode of each, this season and
+  the next two, sorted by popularity, date, score or title, for the whole season or the library only.
+- Catalog: works can also be sorted from the oldest, the lowest rated, the least known, and by title
+  both ways, wherever the catalogs of the kind can give that order.
 - Anime sheets list the work's OVAs and specials in their own tabs, after its seasons and outside
   its progress.
 - Synopses: a Translate button shows them in the interface language, and the original again.
@@ -30,6 +34,9 @@
 
 ### Fixed
 
+- Catalog sorted by newest: anime seasons are listed under their own title and date (a new season used
+  to show the date of the first one), and works only announced for a year no longer come first around
+  New Year.
 - OVAs and specials: extensions are asked for the special itself, no longer for the first episode of
   its series, and its sheet no longer lists the series' episodes.
 - Jellyfin 12: the connection was refused with a valid API key, because the server now turns off the

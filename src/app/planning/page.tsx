@@ -13,7 +13,14 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { LoadNotice } from '@/components/load-notice';
 import { Page } from '@/components/shell';
 import { InfoBubble } from '@/components/notify';
-import { Cover, ErrorNote, PageTitle, Pill, Skeleton, cx } from '@/components/ui';
+import { AnimeSeasons } from '@/components/anime-seasons';
+import {
+  MineToggle,
+  PlanningHeader,
+  foldTitle,
+  usePlanningView,
+} from '@/components/planning-header';
+import { Cover, ErrorNote, Pill, Skeleton, cx } from '@/components/ui';
 
 // Kinds with dated releases (from the kind registry).
 const KINDS: DiscoverKind[] = ['all', ...KIND_IDS.filter((k) => KINDS_DEF[k].datedReleases)];
@@ -30,12 +37,16 @@ const shift = (iso: string, days: number) => {
 export default function PlanningPage() {
   return (
     <Suspense>
-      <Planning />
+      <Page className="pb-16">
+        <Views />
+      </Page>
     </Suspense>
   );
 }
 
-const fold = (value: string) => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+function Views() {
+  return usePlanningView().view === 'seasons' ? <AnimeSeasons /> : <Week />;
+}
 
 /** The week shows all its days from this width; below, one day at a time. */
 const WIDE = '(min-width: 1024px)';
@@ -45,7 +56,7 @@ const subscribeWide = (onChange: () => void) => {
   return () => query.removeEventListener('change', onChange);
 };
 
-function Planning() {
+function Week() {
   const { t, locale } = useI18n();
   const look = useLook();
   const wide = useSyncExternalStore(
@@ -54,7 +65,7 @@ function Planning() {
     () => true,
   );
   // The header search filters the week (`?q=`, written by the search field).
-  const filterText = fold((useSearchParams().get('q') ?? '').trim());
+  const filterText = foldTitle((useSearchParams().get('q') ?? '').trim());
   const today = isoDay(new Date());
   // Week, kind and "mine" live in the address: back from a work returns to the same view.
   const [weekParam, setWeekParam] = useViewState('week', today);
@@ -80,7 +91,6 @@ function Planning() {
   };
   const [mineParam, setMineParam] = useViewState<'0' | '1'>('mine', '0', ['0', '1']);
   const mine = mineParam === '1';
-  const setMine = (next: (m: boolean) => boolean) => setMineParam(next(mine) ? '1' : '0');
   const query = new URLSearchParams({ week });
   if (kind !== 'all') query.set('kind', kind);
   if (section) query.set('section', section);
@@ -94,7 +104,7 @@ function Planning() {
       ? {
           ...d,
           items: d.items.filter((item) =>
-            fold([item.media.title, ...item.media.altTitles].join(' ')).includes(filterText),
+            foldTitle([item.media.title, ...item.media.altTitles].join(' ')).includes(filterText),
           ),
         }
       : d,
@@ -114,8 +124,8 @@ function Planning() {
     ? `${dayNum.format(new Date(`${plan.data.start}T12:00:00`))} – ${dayNum.format(new Date(`${shift(plan.data.start, 6)}T12:00:00`))}`
     : undefined;
   return (
-    <Page className="pb-16">
-      <PageTitle title={t('planning.title')} aside={range} />
+    <>
+      <PlanningHeader aside={range} />
       <LoadNotice
         pending={(!plan.data && plan.isLoading) || plan.data?.pending}
         partial={plan.data?.partial}
@@ -146,19 +156,7 @@ function Planning() {
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2 md:ml-auto md:shrink-0 md:flex-nowrap">
-          <button
-            type="button"
-            aria-pressed={mine}
-            onClick={() => setMine((m) => !m)}
-            className={cx(
-              'h-10 rounded-full px-4 text-sm whitespace-nowrap ring-1',
-              mine
-                ? 'bg-fg/15 font-semibold ring-white/40'
-                : 'text-mid ring-white/15 hover:text-white',
-            )}
-          >
-            {t('planning.mine')}
-          </button>
+          <MineToggle on={mine} onChange={(on) => setMineParam(on ? '1' : '0')} />
           <InfoBubble label={t('planning.howLabel')}>{t('planning.how')}</InfoBubble>
           <span className="mx-1 hidden h-6 w-px bg-white/15 sm:block" aria-hidden />
           <span className="flex w-full items-center gap-2 sm:w-auto">
@@ -273,7 +271,7 @@ function Planning() {
           ))}
         </div>
       )}
-    </Page>
+    </>
   );
 }
 

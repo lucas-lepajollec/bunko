@@ -1,4 +1,10 @@
-import type { DiscoverPage, DiscoverQuery, MediaDetail, UnifiedMedia } from '@/types/shared';
+import type {
+  DiscoverPage,
+  DiscoverQuery,
+  DiscoverSort,
+  MediaDetail,
+  UnifiedMedia,
+} from '@/types/shared';
 import { adultScope } from './adult';
 import { emptyMedia, cleanSynopsis } from './media';
 import { cached, metadataStatus } from './metadata-cache';
@@ -167,6 +173,14 @@ export async function searchBooks(query: string): Promise<UnifiedMedia[]> {
   const data = await openLibraryJson<SearchResult>(`/search.json?${params}`, 30 * 60_000);
   return data.docs.filter((d) => workId(d.key)).map(fromOpenLibrary);
 }
+const OPEN_LIBRARY_SORTS: Partial<Record<DiscoverSort, string>> = {
+  trending: 'trending',
+  popular: 'readinglog',
+  score: 'rating',
+  'score-asc': 'rating asc',
+  new: 'new',
+  old: 'old',
+};
 export type BookDiscoverPage = DiscoverPage & {
   warnings?: { provider: 'openlibrary'; code: 'METADATA_UNAVAILABLE' }[];
 };
@@ -192,6 +206,9 @@ export async function discoverBooks(q: DiscoverQuery): Promise<BookDiscoverPage>
       : '',
     q.year ? `first_publish_year:${q.year}` : '',
     q.sort === 'new' ? `first_publish_year:[1 TO ${year}]` : '',
+    // Placeholder years (1, 1000) and works nobody ever shelved would fill the first pages.
+    q.sort === 'old' ? `first_publish_year:[1001 TO ${year}] AND readinglog_count:[20 TO *]` : '',
+    q.sort === 'score-asc' ? 'ratings_count:[5 TO *]' : '',
   ]
     .filter(Boolean)
     .join(' AND ');
@@ -201,9 +218,7 @@ export async function discoverBooks(q: DiscoverQuery): Promise<BookDiscoverPage>
     page: String(page),
     limit: String(perPage),
     fields,
-    sort: { trending: 'trending', popular: 'readinglog', score: 'rating', new: 'new' }[
-      q.sort ?? 'trending'
-    ],
+    sort: OPEN_LIBRARY_SORTS[q.sort ?? 'trending'] ?? 'trending',
   });
   const resource = `/search.json?${params}`;
   const warnings: NonNullable<BookDiscoverPage['warnings']> = [

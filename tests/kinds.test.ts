@@ -6,6 +6,8 @@ import {
   kindOfMedia,
   kindVisible,
   searchTypeOf,
+  sortsOf,
+  SORTS,
   isVideoKind,
 } from '@/domain/kinds';
 import { messages } from '@/i18n/all';
@@ -114,4 +116,18 @@ it('orders kinds by priority and mixes "Everything" kind by kind', async () => {
   // Comics first in priority, then anime; manga last; novels turned off.
   const mixed = mixByKind(items, ['comic', 'anime', 'manga']).map((m) => m.id);
   expect(mixed).toEqual(['c1', 'a1', 'm1', 'c2', 'c3']);
+});
+
+it('offers each kind orders its catalogs can give, named in every language', () => {
+  for (const kind of ['all', ...KIND_IDS] as const) {
+    expect(sortsOf(kind).slice(0, 2), kind).toEqual(['trending', 'popular']);
+    expect(sortsOf(kind), kind).toEqual(expect.arrayContaining(['score', 'new']));
+    for (const sort of sortsOf(kind)) expect(discoverQuery.parse({ sort }).sort).toBe(sort);
+  }
+  expect(sortsOf('all')).toEqual(SORTS);
+  expect(sortsOf('webnovel')).not.toContain('old');
+  expect(sortsOf('book')).not.toContain('title');
+  expect(sortsOf('comic')).toHaveLength(4);
+  for (const language of Object.keys(messages) as (keyof typeof messages)[])
+    for (const sort of SORTS) expect(messages[language][`sort.${sort}`], language).toBeTruthy();
 });

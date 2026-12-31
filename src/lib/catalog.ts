@@ -15,7 +15,10 @@ import {
   availableKinds,
   byKindOrder,
   filterShape,
+  isBaseSort,
+  isDateSort,
   mixByKind,
+  sortsOf,
   type Kind,
 } from '@/domain/kinds';
 import {
@@ -162,6 +165,12 @@ const sorts = {
   popular: ['POPULARITY_DESC'],
   score: ['SCORE_DESC'],
   new: ['START_DATE_DESC', 'POPULARITY_DESC'],
+  'popular-asc': ['POPULARITY'],
+  'score-asc': ['SCORE', 'POPULARITY_DESC'],
+  old: ['START_DATE', 'POPULARITY_DESC'],
+  // AniList falls back to the romaji title like the cards do.
+  title: ['TITLE_ENGLISH'],
+  'title-desc': ['TITLE_ENGLISH_DESC'],
 } as const;
 export async function discover(
   q: DiscoverQuery,
@@ -188,17 +197,19 @@ export async function discover(
     }),
     settings.kindOrder,
   );
-  const extensionOn = includeExtensions && order.includes('extension');
+  const sort = q.sort ?? 'trending';
+  const extensionOn =
+    includeExtensions && order.includes('extension') && sortsOf('extension').includes(sort);
   // 18+ only: comics have no 18+ catalog (Metron does not rate works).
   const adultOnly = adultScope() === 'only';
-  const on = (k: Kind) => order.includes(k) && (!adultOnly || k !== 'comic');
+  const on = (k: Kind) =>
+    order.includes(k) && (!adultOnly || k !== 'comic') && sortsOf(k).includes(sort);
 
   const { tmdbConfigured, discoverTmdb } = await import('./tmdb');
   // TMDB lanes have none of AniList's filters: a filtered page leaves them out.
   const filtered = Boolean(q.genre || q.status || q.tags?.length || q.minScore || q.year);
   const tmdb = tmdbConfigured() && !filtered;
   const lane = (kind: DiscoverQuery['kind']) => () => discoverLane({ ...q, kind }, undefined, true);
-  const sort = q.sort ?? 'trending';
   const providers: Record<string, () => Promise<DiscoverPage>> = {
     ...((['manga', 'manhwa', 'manhua', 'lightnovel'] as Kind[]).some(on)
       ? { anilist: lane('all') }
@@ -230,7 +241,7 @@ export async function discover(
     if (extensionOn) return discoverLane({ ...q, kind: 'extension' }, signal, raw);
     return { items: [], page: q.page ?? 1, hasNextPage: false };
   }
-  const key = `discover:all:v3:${JSON.stringify(q)}:${order.join(',')}:${tmdb}:${q.sort === 'new' ? new Date().toISOString().slice(0, 10) : ''}:${adultKey()}:${metronScope()}:${credentialScope(settings.hardcoverToken)}`;
+  const key = `discover:all:v3:${JSON.stringify(q)}:${order.join(',')}:${tmdb}:${isDateSort(q.sort) ? new Date().toISOString().slice(0, 10) : ''}:${adultKey()}:${metronScope()}:${credentialScope(settings.hardcoverToken)}`;
   const result = await discoverAll(key, q.page ?? 1, providers);
   // Extension catalog items are merged after the persisted lanes: their names and works never
   // enter the SQLite metadata cache.
@@ -259,6 +270,10 @@ export async function discover(
   };
 }
 
+/** Two catalogs dealt in turn would break an order from oldest to newest: Open Library alone then. */
+const hardcoverFor = (q: DiscoverQuery) =>
+  hardcoverConfigured() && adultScope() !== 'only' && isBaseSort(q.sort ?? 'trending');
+
 /** Interactive pages expose completed provider lanes while the others continue independently. */
 export async function progressiveDiscover(
   q: DiscoverQuery,
@@ -276,12 +291,10 @@ export async function progressiveDiscover(
     q.kind === 'novel' || q.kind === 'book'
       ? {
           openlibrary: () => discoverBooks(q),
-          ...(hardcoverConfigured() && adultScope() !== 'only'
-            ? { hardcover: () => discoverHardcover(q) }
-            : {}),
+          ...(hardcoverFor(q) ? { hardcover: () => discoverHardcover(q) } : {}),
         }
       : { [q.kind]: () => discover(q, undefined, true) };
-  const key = `discover:progressive:v2:${JSON.stringify(q)}:${adultKey()}:${metronScope()}:${credentialScope(getSettings().hardcoverToken)}:${q.sort === 'new' ? new Date().toISOString().slice(0, 10) : ''}`;
+  const key = `discover:progressive:v2:${JSON.stringify(q)}:${adultKey()}:${metronScope()}:${credentialScope(getSettings().hardcoverToken)}:${isDateSort(q.sort) ? new Date().toISOString().slice(0, 10) : ''}`;
   const page = await discoverAll(key, q.page ?? 1, providers, true);
   return { ...page, items: withTracking(page.items).filter(visibleMedia) };
 }
@@ -299,7 +312,7 @@ async function discoverLane(
   if (kind === 'novel' || kind === 'book') {
     const outcomes = await Promise.allSettled([
       discoverBooks(q),
-      ...(hardcoverConfigured() && adultScope() !== 'only' ? [discoverHardcover(q)] : []),
+      ...(hardcoverFor(q) ? [discoverHardcover(q)] : []),
     ]);
     const pages = outcomes.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
     if (!pages.length) throw (outcomes[0] as PromiseRejectedResult).reason;
@@ -397,14 +410,18 @@ export async function discoverAniList(
         ? (q.year + 1) * 10_000
         : q.year * 10_000 + (month + 3) * 100;
   }
-  if (sort === 'new') {
+  // An average exists only for rated works; without a floor AniList lists the unrated ones first.
+  if (sort === 'score-asc') variables.minScore ??= 0;
+  // 300 retains newly launched series; 2000 hid the entire recent live sample.
+  if (sort === 'new' || !isBaseSort(sort)) variables.popularity = 300;
+  if (isDateSort(sort)) {
     const tomorrow = new Date();
     tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
     const before = Number(tomorrow.toISOString().slice(0, 10).replaceAll('-', ''));
     variables.startDateGreater ??= 1; // Exclude unknown dates (stored as zero).
     variables.startDateLesser = Math.min(Number(variables.startDateLesser ?? before), before);
-    // 300 retains newly launched series; 2000 hid the entire recent live sample.
-    variables.popularity = 300;
+    // A bare "2027" is before any day of 2027: announced works would lead the list at New Year.
+    variables.statusNot = 'NOT_YET_RELEASED';
   }
   const cacheKey = `discover:${JSON.stringify(variables)}`;
   const data = await cached(
@@ -414,10 +431,10 @@ export async function discoverAniList(
       const result = await anilist<{
         Page: { pageInfo: { hasNextPage: boolean }; media: AniMedia[] };
       }>(
-        `query($adult: Boolean, $page: Int, $perPage: Int, $sort: [MediaSort], $format: MediaFormat, $formatNot: MediaFormat, $country: CountryCode, $genre: String, $status: MediaStatus, $popularity: Int, $startDateGreater: FuzzyDateInt, $startDateLesser: FuzzyDateInt, $tags: [String], $minScore: Int, $type: MediaType) {
+        `query($adult: Boolean, $page: Int, $perPage: Int, $sort: [MediaSort], $format: MediaFormat, $formatNot: MediaFormat, $country: CountryCode, $genre: String, $status: MediaStatus, $statusNot: MediaStatus, $popularity: Int, $startDateGreater: FuzzyDateInt, $startDateLesser: FuzzyDateInt, $tags: [String], $minScore: Int, $type: MediaType) {
         Page(page: $page, perPage: $perPage) {
           pageInfo { hasNextPage }
-          media(type: $type, isAdult: $adult, sort: $sort, format: $format, format_not: $formatNot, countryOfOrigin: $country, genre: $genre, status: $status, popularity_greater: $popularity, startDate_greater: $startDateGreater, startDate_lesser: $startDateLesser, tag_in: $tags, averageScore_greater: $minScore) { ${aniFields} }
+          media(type: $type, isAdult: $adult, sort: $sort, format: $format, format_not: $formatNot, countryOfOrigin: $country, genre: $genre, status: $status, status_not: $statusNot, popularity_greater: $popularity, startDate_greater: $startDateGreater, startDate_lesser: $startDateLesser, tag_in: $tags, averageScore_greater: $minScore) { ${aniFields} }
         }
       }`,
         variables,
@@ -445,7 +462,7 @@ export async function discoverAniList(
     q.minScore !== undefined ||
     q.year !== undefined;
   const extension =
-    kind === 'anime' && withExtensions && !filtered
+    kind === 'anime' && withExtensions && !filtered && isBaseSort(sort)
       ? await extensionCatalogPage({ native: 'anime' }, q, page, signal).catch(() => null)
       : null;
   const nativeItems = data.Page.media.map(fromAniList);

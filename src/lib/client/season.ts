@@ -13,6 +13,11 @@ export function previousSeason({ season, year }: { season: Season; year: number 
   return i === 0 ? { season: SEASONS[3], year: year - 1 } : { season: SEASONS[i - 1], year };
 }
 
+export function nextSeason({ season, year }: { season: Season; year: number }) {
+  const i = SEASONS.indexOf(season);
+  return i === 3 ? { season: SEASONS[0], year: year + 1 } : { season: SEASONS[i + 1], year };
+}
+
 /** Formats a partial ISO date ("YYYY", "YYYY-MM", "YYYY-MM-DD") for the reader's locale. */
 export function formatStartDate(value: string | null | undefined, locale: string) {
   if (!value) return null;
