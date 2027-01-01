@@ -212,6 +212,8 @@ it('discovers LN through AniList, WN through full MU records, and fiction/non-fi
     ['popular', 'readinglog'],
     ['score', 'rating'],
     ['new', 'new'],
+    ['old', 'old'],
+    ['score-asc', 'rating asc'],
   ] as const) {
     const novels = await discover({ kind: 'novel', sort });
     expect(novels.items.every((m) => m.format === 'NOVEL' && !m.adult)).toBe(true);

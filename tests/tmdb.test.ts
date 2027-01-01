@@ -198,6 +198,25 @@ it('filters series by genre, status, year, keyword and score through TMDB discov
   });
 });
 
+it('follows the orders its ready-made lists do not have through TMDB discover', async () => {
+  updateSettings({ tmdbApiKey: 'tmdb-key' });
+  const asked = async (kind: 'tv' | 'movie', sort: 'old' | 'title' | 'score-asc') => {
+    calls.length = 0;
+    await tmdb.discoverTmdb(kind, sort, 1);
+    const call = calls.find((c) => c.startsWith(`/3/discover/${kind}`))!;
+    return Object.fromEntries(new URL(`http://x${call}`).searchParams);
+  };
+  const old = await asked('tv', 'old');
+  expect(old).toMatchObject({ sort_by: 'first_air_date.asc', 'vote_count.gte': '50' });
+  expect(old['first_air_date.lte']).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(await asked('tv', 'title')).toMatchObject({ sort_by: 'name.asc' });
+  expect(await asked('movie', 'title')).toMatchObject({ sort_by: 'title.asc' });
+  expect(await asked('movie', 'score-asc')).toMatchObject({
+    sort_by: 'vote_average.asc',
+    'vote_count.gte': '200',
+  });
+});
+
 it('lists titles rated 18 in 18+ only mode, classified as such', async () => {
   updateSettings({ tmdbApiKey: 'tmdb-key', adultContent: true, adultMode: true });
   calls.length = 0;

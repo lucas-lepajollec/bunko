@@ -26,6 +26,28 @@ export function followedSeasons(): Map<number, { trackedId: number; season: numb
 }
 
 /**
+ * Marks the seasons on their own (a season chart, a list by date) whose work is in the library.
+ * Only that: the work's progress and score say nothing about a season still to come.
+ */
+export function markFollowedSeasons<T extends UnifiedMedia>(
+  items: T[],
+  /** The seasons an item follows on from: no id map knows a sequel before it airs. */
+  before: (index: number) => number[] = () => [],
+): T[] {
+  const followed = followedSeasons();
+  if (!followed.size) return items;
+  animeIdsReady();
+  const workOf = (id: number) =>
+    followed.get(id) ?? followed.get(linkedRoot(id) ?? firstSeason(id));
+  return items.map((m, i) => {
+    // Films have a format of their own and are no season of anything.
+    if (m.trackedId !== null || m.type !== 'ANIME' || m.format || !m.anilistId) return m;
+    const work = [m.anilistId, ...before(i)].map(workOf).find(Boolean);
+    return work ? { ...m, trackedId: work.trackedId } : m;
+  });
+}
+
+/**
  * Library anime are whole works. An entry followed from a later season (older Bunko, imports)
  * becomes its work: progress moves to absolute episodes, and a duplicate of an already followed
  * work merges into it. A few AniList lookups per pass; cached works cost nothing.

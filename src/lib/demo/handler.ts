@@ -1,7 +1,9 @@
 import { KIND_IDS, inKindScope, kindOfMedia, type Kind } from '@/domain/kinds';
 import { libraryMark } from '@/domain/library-mark';
 import { DEFAULT_TIERS } from '@/domain/tiers';
+import { SEASONS } from '@/lib/client/season';
 import type {
+  AnimeSeasonList,
   AuthState,
   CatalogFilters,
   ChapterRelease,
@@ -20,6 +22,7 @@ import type {
   ReaderChapter,
   ReleasesPage,
   SearchResponse,
+  Season,
   TrackedMedia,
   UnifiedMedia,
   WorkList,
@@ -345,6 +348,45 @@ function buildPlanning(state: DemoState, params: URLSearchParams): PlanningWeek 
   return { start: isoDate(monday), days, pending: false, partial: false };
 }
 
+/** The demo's anime dealt over what is on the air, this season and the next ones. */
+function buildSeason(
+  trackedByMedia: Map<string, DemoState['tracked'][number]>,
+  params: URLSearchParams,
+): AnimeSeasonList {
+  const season = params.get('season') as Season | null;
+  const year = Number(params.get('year'));
+  const works = DEMO_WORKS.filter((w) => inKindScope(w, { kind: 'anime' }));
+  const start = season && new Date(Date.UTC(year, SEASONS.indexOf(season) * 3, 5));
+  const upcoming = Boolean(start && start.getTime() > Date.now());
+  return {
+    items: works.map((work, i) => {
+      const media = hydrateMedia(work, trackedByMedia);
+      if (!start) {
+        const at = new Date();
+        at.setHours(17 + (i % 6), 30, 0, 0);
+        at.setDate(at.getDate() + 1 + (i % 5));
+        return {
+          media: { ...media, status: 'RELEASING' },
+          next: { episode: 8 + i, airingAt: at.toISOString() },
+        };
+      }
+      const first = new Date(start);
+      first.setUTCDate(first.getUTCDate() + i * 3);
+      return {
+        media: {
+          ...media,
+          status: upcoming ? 'NOT_YET_RELEASED' : 'FINISHED',
+          year,
+          startDate: isoDate(first),
+        },
+        next: null,
+      };
+    }),
+    pending: false,
+    partial: false,
+  };
+}
+
 function buildHome(state: DemoState, params: URLSearchParams): HomeFeed {
   const kind = (params.get('kind') ?? 'all') as DiscoverKind;
   const trackedByMedia = new Map(state.tracked.map((t) => [t.media.id, t]));
@@ -520,6 +562,11 @@ export async function demoApiResponse(
       if (sort === 'score') return (b.score ?? 0) - (a.score ?? 0);
       if (sort === 'popular') return (b.popularity ?? 0) - (a.popularity ?? 0);
       if (sort === 'new') return (b.startDate ?? '').localeCompare(a.startDate ?? '');
+      if (sort === 'score-asc') return (a.score ?? 0) - (b.score ?? 0);
+      if (sort === 'popular-asc') return (a.popularity ?? 0) - (b.popularity ?? 0);
+      if (sort === 'old') return (a.startDate ?? '9').localeCompare(b.startDate ?? '9');
+      if (sort === 'title') return a.title.localeCompare(b.title);
+      if (sort === 'title-desc') return b.title.localeCompare(a.title);
       return (b.popularity ?? 0) * 0.6 + (b.score ?? 0) * 1500 - ((a.popularity ?? 0) * 0.6 + (a.score ?? 0) * 1500);
     });
     const start = (page - 1) * perPage;
@@ -598,6 +645,8 @@ export async function demoApiResponse(
   }
 
   // Planning
+  if (pathname === '/api/planning/season')
+    return jsonRes(buildSeason(trackedByMedia, url.searchParams));
   if (pathname === '/api/planning') {
     return jsonRes(buildPlanning(state, url.searchParams));
   }

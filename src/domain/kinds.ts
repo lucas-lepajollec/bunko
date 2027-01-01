@@ -1,4 +1,4 @@
-import type { DiscoverKind, MediaFormat, MediaType } from '@/types/shared';
+import type { DiscoverKind, DiscoverSort, MediaFormat, MediaType } from '@/types/shared';
 
 /**
  * The one description of every kind of work Bunko handles. Server and browser both derive
@@ -252,6 +252,39 @@ export function mixByKind<
     for (const lane of lanes) if (lane[i]) out.push(lane[i]);
   return out;
 }
+
+const BASE_SORTS: DiscoverSort[] = ['trending', 'popular', 'score', 'new'];
+/** Every order, as the sort menu lists them. */
+export const SORTS = [
+  'trending',
+  'popular',
+  'popular-asc',
+  'score',
+  'score-asc',
+  'new',
+  'old',
+  'title',
+  'title-desc',
+] as const satisfies readonly DiscoverSort[];
+/**
+ * The orders a kind's catalogs can really give. MangaUpdates only sorts one way, Open Library has
+ * no usable title order, comics and extensions have their own lists. "Everything" offers them all:
+ * the kinds that cannot follow an order sit it out.
+ */
+export function sortsOf(kind: DiscoverKind): readonly DiscoverSort[] {
+  if (kind === 'comic' || kind === 'extension') return BASE_SORTS;
+  const also: DiscoverSort[] | null =
+    kind === 'webnovel'
+      ? ['title']
+      : kind === 'novel' || kind === 'book'
+        ? ['score-asc', 'old']
+        : null;
+  return also ? SORTS.filter((s) => BASE_SORTS.includes(s) || also.includes(s)) : SORTS;
+}
+/** Orders every catalog has, extensions' own lists included. */
+export const isBaseSort = (sort: DiscoverSort) => BASE_SORTS.includes(sort);
+/** Lists in order of date show each anime season under its own date, not its whole work's. */
+export const isDateSort = (sort: DiscoverSort | undefined) => sort === 'new' || sort === 'old';
 
 /**
  * The catalog filters a kind has, known without asking the server: the toolbar shows them all from

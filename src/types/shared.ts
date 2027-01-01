@@ -417,8 +417,20 @@ export type DiscoverKind =
   | 'animation'
   /** Works from the sections video extensions declare in their own catalogs. */
   | 'extension';
-/** "new" = most recent publication start first, never future or undated titles. */
-export type DiscoverSort = 'trending' | 'popular' | 'score' | 'new';
+/**
+ * "new" / "old" = by publication start, never future or undated titles. Every kind has the first
+ * four; which others its catalogs can give: `sortsOf` in `src/domain/kinds.ts`.
+ */
+export type DiscoverSort =
+  | 'trending'
+  | 'popular'
+  | 'score'
+  | 'new'
+  | 'popular-asc'
+  | 'score-asc'
+  | 'old'
+  | 'title'
+  | 'title-desc';
 /** Quarter-based seasons, AniList convention: WINTER Jan–Mar, SPRING Apr–Jun, SUMMER Jul–Sep, FALL Oct–Dec. */
 export type Season = 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL';
 export interface DiscoverQuery {
@@ -565,6 +577,19 @@ export interface PlanningItem {
   /** Local time "HH:MM" when known (released with a timestamp, or a regular expected hour), else null. */
   time: string | null;
   trackedId: number | null;
+}
+/**
+ * GET /api/planning/season?season=&year= — the anime starting that season, or without parameters
+ * every anime on the air now, whatever season it started in. Most popular first.
+ */
+export interface AnimeSeasonList extends LoadState {
+  items: SeasonAnime[];
+}
+export interface SeasonAnime {
+  /** The season itself (its own title, cover and date), `trackedId` set when its work is followed. */
+  media: UnifiedMedia;
+  /** Next episode to air, when announced. */
+  next: { episode: number; airingAt: string } | null;
 }
 /** GET /api/home */
 export interface HomeFeed extends LoadState {

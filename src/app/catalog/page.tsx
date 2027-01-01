@@ -1,7 +1,7 @@
 'use client';
 import { SlidingHighlight } from '@/components/sliding-highlight';
 import { ScrollStrip } from '@/components/scroll-strip';
-import { KIND_IDS, KINDS as KIND_DEFS, isVideoKind } from '@/domain/kinds';
+import { KIND_IDS, KINDS as KIND_DEFS, isDateSort, isVideoKind, sortsOf } from '@/domain/kinds';
 import { Select } from '@/components/select';
 import { Suspense, useCallback, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -32,7 +32,6 @@ import { CatalogFilterBar, type FilterValues } from '@/components/catalog-filter
 import { Empty, ErrorNote, PageTitle, PosterSkeletons, cx, smallButton } from '@/components/ui';
 
 const KINDS: DiscoverKind[] = ['all', ...KIND_IDS];
-const SORTS: DiscoverSort[] = ['trending', 'popular', 'score', 'new'];
 
 /** The release under whichever id its catalogs publish it: the work, then the number. */
 const releaseAliases = (r: ChapterRelease) => {
@@ -82,8 +81,10 @@ function Catalog() {
     kind === 'extension' && universe.sections.some((s) => s.id === askedSection)
       ? askedSection
       : null;
+  // Only the orders this kind's catalogs can give.
+  const sorts = sortsOf(kind);
   const sort = (
-    SORTS.includes(params.get('sort') as DiscoverSort) ? params.get('sort') : 'trending'
+    sorts.includes(params.get('sort') as DiscoverSort) ? params.get('sort') : 'trending'
   ) as DiscoverSort;
   const genre = params.get('genre') ?? '';
   // Default view is the catalog as before; two visible switches show chapter releases or new series.
@@ -287,7 +288,7 @@ function Catalog() {
     `search:${kind}:${section ?? ''}:${q}`,
     { aliasesOf: aliasesWith(searched.data?.seasons ?? {}) },
   );
-  const dated = sort === 'new' || Boolean(season) || Boolean(year);
+  const dated = isDateSort(sort) || Boolean(season) || Boolean(year);
 
   const sortSelect =
     view !== 'chapters' ? (
@@ -295,7 +296,7 @@ function Catalog() {
         label={t('catalog.sort')}
         value={sort}
         onChange={(v) => set('sort', v)}
-        options={SORTS.map((x) => ({ value: x, label: t(`sort.${x}`) }))}
+        options={sorts.map((x) => ({ value: x, label: t(`sort.${x}`) }))}
         className="shrink-0"
       />
     ) : null;

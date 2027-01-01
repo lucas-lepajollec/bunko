@@ -292,6 +292,25 @@ describe('discovery publication ranges over local AniList fixture', () => {
     expect(page.items.map((m) => m.startDate)).toContain('2026-10-15');
     expect(page.items.every((m) => m.startDate && m.startDate < '2026-10-16')).toBe(true);
   });
+  it('sorts from the oldest within the same bounds, without works only announced', async () => {
+    const page = await discover({ sort: 'old' });
+    expect(calls[0].variables).toMatchObject({
+      startDateGreater: 1,
+      startDateLesser: 20261016,
+      statusNot: 'NOT_YET_RELEASED',
+      sort: ['START_DATE', 'POPULARITY_DESC'],
+    });
+    expect(calls[0].query).toContain('status_not: $statusNot');
+    expect(page.items.every((m) => m.startDate && m.startDate < '2026-10-16')).toBe(true);
+  });
+  it('keeps unrated works out of the lowest rated, and obscure ones out of new orders', async () => {
+    await discover({ sort: 'score-asc' });
+    expect(calls[0].variables).toMatchObject({ minScore: 0, popularity: 300 });
+    await discover({ sort: 'score-asc', minScore: 60 });
+    expect(calls[1].variables).toMatchObject({ minScore: 60 });
+    await discover({ sort: 'title-desc' });
+    expect(calls[2].variables).toMatchObject({ sort: ['TITLE_ENGLISH_DESC'], popularity: 300 });
+  });
   it.each([
     [{ year: 2026, season: 'FALL' }, 20260999, 20261016],
     [{ year: 2026, season: 'SPRING' }, 20260399, 20260700],

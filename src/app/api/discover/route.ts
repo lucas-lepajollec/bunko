@@ -1,16 +1,37 @@
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 import { json, route } from '@/lib/api';
-import { KINDS } from '@/domain/kinds';
+import { KINDS, isBaseSort, isDateSort, sortsOf } from '@/domain/kinds';
 import { discoverQuery } from '@/lib/validation';
 import { discoverAniList, progressiveDiscover, withTracking } from '@/lib/catalog';
 import { deduplicate } from '@/lib/search-engine';
 import { canonicalTitle } from '@/lib/media';
-import type { UnifiedMedia } from '@/types/shared';
-import { groupAnimeSeasons } from '@/lib/anime-works';
+import type { DiscoverSort, UnifiedMedia } from '@/types/shared';
+import { groupAnimeSeasons, markFollowedSeasons } from '@/lib/anime-works';
 import { discoverTmdb, tmdbConfigured } from '@/lib/tmdb';
+/** Two catalogs merged on one page, in the order asked for (each already follows it). */
+const byOrder = (sort: DiscoverSort) => (a: UnifiedMedia, b: UnifiedMedia) => {
+  const date = (m: UnifiedMedia) => m.startDate ?? String(m.year ?? '');
+  switch (sort) {
+    case 'new':
+      return date(b).localeCompare(date(a));
+    case 'old':
+      return date(a).localeCompare(date(b));
+    case 'score-asc':
+      return (a.score ?? 0) - (b.score ?? 0);
+    case 'title':
+      return a.title.localeCompare(b.title);
+    case 'title-desc':
+      return b.title.localeCompare(a.title);
+    // Popularity counts different things in each catalog.
+    default:
+      return 0;
+  }
+};
 export const GET = route(async (r) => {
   const q = discoverQuery.parse(Object.fromEntries(new URL(r.url).searchParams));
+  // An order this kind's catalogs cannot give (an old link): their usual one.
+  if (q.sort && !sortsOf(q.kind ?? 'all').includes(q.sort)) q.sort = undefined;
   // Series and films come from TMDB (nothing without its key).
   const filters = {
     genre: q.genre,
@@ -50,6 +71,8 @@ export const GET = route(async (r) => {
         [a[i], w[i]].filter((m): m is UnifiedMedia => Boolean(m)),
       ).flat(),
     );
+    const sort = q.sort ?? 'trending';
+    if (isDateSort(sort) || !isBaseSort(sort)) items.sort(byOrder(sort));
     return json({
       items: withTracking(items),
       page: q.page ?? 1,
@@ -61,6 +84,8 @@ export const GET = route(async (r) => {
   // Anime are listed as works: a trending later season shows its whole work once.
   // Anime are listed as works (seasons grouped); other kinds are returned as is.
   if (q.kind && q.kind !== 'all' && KINDS[q.kind].releases !== 'anilist') return json(page);
+  // By date, a season stays itself: under its work it would show a date years away from its place.
+  if (isDateSort(q.sort)) return json({ ...page, items: markFollowedSeasons(page.items) });
   // Generic extension works keep their own sheet: never regrouped into an AniList work,
   // but extension entries duplicating an AniList title on the same page are omitted.
   const extension = page.items.filter((m) => m.providers.includes('extension'));

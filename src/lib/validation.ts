@@ -1,7 +1,7 @@
 import { isWorkId } from '@/domain/providers';
 import { z } from 'zod';
 import { VIDEO_KINDS } from '@/domain/video-preferences';
-import { KIND_IDS } from '@/domain/kinds';
+import { KIND_IDS, SORTS } from '@/domain/kinds';
 import { localImageUrl } from './images';
 import type { FilterChange } from '@/types/shared';
 const text = z.string().max(20_000);
@@ -164,7 +164,7 @@ export const discoverQuery = z
     kind: z.enum(['all', ...KIND_IDS]).optional(),
     /** With the extension kind: one extension section (none = every section). */
     section: extensionSection.optional(),
-    sort: z.enum(['trending', 'popular', 'score', 'new']).optional(),
+    sort: z.enum(SORTS).optional(),
     genre: z.string().max(60).optional(),
     status: z.enum(['RELEASING', 'FINISHED']).optional(),
     season: z.enum(['WINTER', 'SPRING', 'SUMMER', 'FALL']).optional(),

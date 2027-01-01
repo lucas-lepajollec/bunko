@@ -1,4 +1,4 @@
-import type { DiscoverPage, DiscoverQuery } from '@/types/shared';
+import type { DiscoverPage, DiscoverQuery, DiscoverSort } from '@/types/shared';
 import { adultScope } from './adult';
 import { mangaUpdates } from './mangaupdates';
 import { cached, storedMetadata, saveMetadata, discoveryStatus } from './metadata-cache';
@@ -59,6 +59,14 @@ export function enrichNovelRecords(records: UpdatesRecord[]): boolean {
   return novel.some((r) => loads.has(`${prefix}${r.series_id}`));
 }
 
+/** MangaUpdates has one direction per order (its search takes no "ascending"). */
+const MANGAUPDATES_SORTS: Partial<Record<DiscoverSort, string>> = {
+  trending: 'week_pos',
+  popular: 'list_reading',
+  score: 'rating',
+  new: 'year',
+  title: 'title',
+};
 export async function discoverWebNovels(q: DiscoverQuery): Promise<DiscoverPage> {
   const page = q.page ?? 1,
     perPage = q.perPage ?? 24;
@@ -67,9 +75,7 @@ export async function discoverWebNovels(q: DiscoverQuery): Promise<DiscoverPage>
     type: ['Novel'],
     page,
     perpage: perPage,
-    orderby: { trending: 'week_pos', popular: 'list_reading', score: 'rating', new: 'year' }[
-      q.sort ?? 'trending'
-    ],
+    orderby: MANGAUPDATES_SORTS[q.sort ?? 'trending'] ?? 'week_pos',
     // 18+ only: MangaUpdates' "Adult" genre (sexual content), with the chosen genre if any.
     ...(q.genre || adultScope() === 'only'
       ? {
